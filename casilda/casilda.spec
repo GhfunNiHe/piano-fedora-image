@@ -2,7 +2,7 @@
 
 Name:           libcasilda-1.0
 Version:        1.4.0
-Release:        2.gunyahvm3%{?dist}
+Release:        3.gunyahvm4%{?dist}
 Summary:        Wayland compositor for GTK4
 License:        LGPL-2.1-only
 URL:            https://gitlab.gnome.org/jpu/casilda
@@ -86,6 +86,9 @@ install -Dm644 COPYING %{buildroot}%{_datadir}/doc/libcasilda-1.0-devel/copyrigh
 %{_datadir}/gir-1.0/Casilda-1.0.gir
 
 %changelog
+* Sun Nov 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.4.0-3.gunyahvm4
+- Rebuild the runtime for GunyahVM 1.7.0
+
 * Wed Nov 25 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.4.0-2.gunyahvm3
 - Correct the licence: every source file is LGPL-2.1-only and the upstream
   README states version 2.1 only

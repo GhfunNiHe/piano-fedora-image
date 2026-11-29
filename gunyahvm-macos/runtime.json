@@ -12,9 +12,6 @@
         "wayland-reconnect"
       ],
       "files": {
-        "binary": "/usr/lib/gunyahvm/macos/crosvm/crosvm",
-        "vnc_library": "/usr/lib/gunyahvm/macos/crosvm/libvncserver.so.1",
-        "renderer": "/usr/lib/gunyahvm/macos/renderer/libvirglrenderer.so.1",
         "kit": "/usr/lib/gunyahvm/macos/kit/kit.json",
         "firmware": "/usr/lib/gunyahvm/macos/kit/firmware.fd"
       }

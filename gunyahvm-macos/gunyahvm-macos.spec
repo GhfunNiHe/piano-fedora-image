@@ -3,7 +3,7 @@
 
 Name:           gunyahvm-macos
 Version:        1.3.0
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        macOS host runtime and boot kit for GunyahVM
 License:        GPL-2.0-only AND MIT AND BSD-2-Clause-Patent AND Apache-2.0
 URL:            https://github.com/yzddmr6/GunyahVM
@@ -66,6 +66,10 @@ install -Dm644 ../jpeg8-payload/usr/share/doc/libjpeg-turbo8/copyright \
 %{_libdir}/libjpeg.so.8*
 
 %changelog
+* Sun Nov 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.3.0-4
+- Follow the GunyahVM 1.7.0 macOS kit; the shared VMM no longer ships a
+  private crosvm and renderer
+
 * Sat Nov 21 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.3.0-3
 - Package the locked libjpeg.so.8 runtime alongside the converted Debian payload
 

@@ -3,7 +3,7 @@
 %global __requires_exclude ^libvirglrenderer\\.so\\.1
 
 Name:           gunyahvm
-Version:        1.6.0
+Version:        1.7.0
 Release:        1%{?dist}
 Summary:        Linux, Windows and macOS virtual machines on Qualcomm Gunyah
 License:        GPL-2.0-only AND MIT AND BSD-2-Clause-Patent AND Apache-2.0
@@ -46,7 +46,8 @@ Recommends:     gunyahvm-macos
 Recommends:     gunyahvm-windows
 Requires:       python3 python3-gobject python3-dbus python3-cryptography
 Requires:       gtk4 libadwaita
-Requires:       libcasilda-1.0 gir1.2-casilda-1.0
+Requires:       libcasilda-1.0 >= 1.4.0-3.gunyahvm4
+Requires:       gir1.2-casilda-1.0 >= 1.4.0-3.gunyahvm4
 Requires:       libcap libwayland-client libvncserver libepoxy mesa-libgbm libdrm
 Requires:       libglvnd-egl libglvnd-gles libglvnd-glx vulkan-loader lzfse-libs
 Requires:       ca-certificates qemu-img e2fsprogs zstd genisoimage
@@ -121,7 +122,7 @@ export LIBCLANG_PATH=%{_libdir}
     unset LD_LIBRARY_PATH
     cargo build --release --frozen --offline \
         --no-default-features \
-        --features gunyah,net,vnc,virgl_renderer \
+        --features gunyah,net,vnc,virgl_renderer,wayland_gpu_blit,virtio_wl \
         --bin crosvm -j "$jobs"
 )
 
@@ -259,6 +260,11 @@ for process in Path('/proc').glob('[0-9]*'):
 PY
 
 %changelog
+* Sun Nov 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.7.0-1
+- Update GunyahVM to 1.7.0 from the pinned upstream source release
+- Build the shared crosvm with the wayland and virtio-wl features
+- Require Casilda 1.4.0-3.gunyahvm4 as the new runtime ABI
+
 * Fri Nov 27 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.0-1
 - Update GunyahVM to 1.6.0 from the pinned upstream source release
 

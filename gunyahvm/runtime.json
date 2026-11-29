@@ -5,19 +5,27 @@
     "crosvm": {
       "version": "96e84c3-iceland-7ae498c2-gvm3d-piano61-bti",
       "features": [
-        "gunyah",
-        "net",
-        "vhost-net",
-        "vnc",
-        "simplefb",
-        "p9",
-        "input-modes",
+        "follow-window",
         "gpu",
+        "gunyah",
+        "input-modes",
+        "net",
+        "p9",
+        "pci-msi",
         "runtime-share",
         "shared-memory",
-        "wayland-reconnect",
+        "simplefb",
+        "simplefb-wayland",
+        "vhost-net",
+        "virtio-mmio",
         "virtiofs",
-        "virtiofs-readonly"
+        "virtiofs-readonly",
+        "vm-fd-share",
+        "vnc",
+        "wayland-reconnect",
+        "wayland-scanout-blit",
+        "window-pointer",
+        "windows-wddm"
       ],
       "files": {
         "binary": "/usr/lib/gunyahvm/crosvm/crosvm"
@@ -26,7 +34,9 @@
         "gunyah",
         "net",
         "vnc",
-        "virgl_renderer"
+        "virgl_renderer",
+        "wayland_gpu_blit",
+        "virtio_wl"
       ]
     },
     "renderer": {

@@ -1,12 +1,12 @@
 %global debug_package %{nil}
 %global __strip /bin/true
 %global _firmwaredir %{_prefix}/lib/firmware
-%global upstream_tag v1.6.4
+%global upstream_tag v1.6.5
 %global audioreach_commit 2af1f1ebb8d4fd03b5f53891467ddde2e208a8a0
 
 Name:           firmware-xiaomi-piano
-Version:        0.7+os3.0.303.0
-Release:        3%{?dist}
+Version:        0.8+os3.0.303.0
+Release:        1%{?dist}
 Summary:        Firmware for Xiaomi Pad 8 Pro (piano)
 License:        LicenseRef-Proprietary-Firmware AND BSD-3-Clause
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -89,6 +89,10 @@ install -Dm644 Xiaomi-Pad-8-Pro-tplg.bin \
 %{_firmwaredir}/qcom
 
 %changelog
+* Sun Nov 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.8+os3.0.303.0-1
+- Follow the v1.6.5 firmware payload
+- Ship the refreshed WCN7860 blobs and the board Bluetooth ROM/NVM set
+
 * Wed Nov 25 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.7+os3.0.303.0-3
 - Build from the upstream source tree instead of converting the Ubuntu deb:
   stage the locked blobs with firmware_payload and compile both ALSA topologies

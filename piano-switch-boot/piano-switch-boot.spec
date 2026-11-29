@@ -1,9 +1,9 @@
 %global debug_package %{nil}
-%global upstream_tag v1.6.4
+%global upstream_tag v1.6.5
 
 Name:           piano-switch-boot
 Version:        1.5.0
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Piano upstream boot image sets and system switch
 License:        MIT AND GPL-2.0-only
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -95,6 +95,10 @@ install -Dm644 NOTICE \
 %systemd_postun_with_restart piano-slot-success.service piano-emergency-android.service
 
 %changelog
+* Sun Nov 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.5.0-4
+- Follow the v1.6.5 piano-source payload
+- Refresh fedora-boot-compat.patch for the new piano-boot-update
+
 * Mon Nov 23 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.5.0-3
 - Follow the v1.6.3 piano-source payload
 - Pick up the upstream switch-common.sh copyright header
