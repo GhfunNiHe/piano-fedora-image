@@ -82,6 +82,15 @@ mkdir -p "$work/crosvm" "$work/virgl" "$work/virgl-build" \
 
 tar -xzf runtime-sources/virglrenderer-patched.tar.gz \
     --strip-components=1 -C "$work/virgl"
+git init -q "$work/virgl"
+python3 - "$source_root" "$work/virgl" <<'PY'
+import json, pathlib, subprocess, sys
+root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+sources = json.loads((root / 'third_party/runtime/sources.json').read_text())
+archive = sources['source_archives']['virglrenderer-patched.tar.gz']
+for patch in sources['patches']['virglrenderer'][archive.get('applied_patch_count', 0):]:
+    subprocess.run(['git', '-C', str(work), 'apply', str(root / patch['file'])], check=True)
+PY
 meson setup "$work/virgl-build" "$work/virgl" \
     --prefix=/usr --libdir="$libdir" --libexecdir=libexec \
     --wrap-mode=nodownload \
@@ -262,6 +271,7 @@ PY
 %changelog
 * Sun Nov 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.7.0-1
 - Update GunyahVM to 1.7.0 from the pinned upstream source release
+- Apply the runtime virglrenderer guest-buffer patch before building
 - Build the shared crosvm with the wayland and virtio-wl features
 - Require Casilda 1.4.0-3.gunyahvm4 as the new runtime ABI
 
