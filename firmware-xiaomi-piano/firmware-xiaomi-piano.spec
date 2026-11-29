@@ -61,15 +61,15 @@ import firmware_payload
 rows = firmware_payload.load_tree()
 firmware_payload.stage_tree(rows, 'firmware', '%{buildroot}%{_firmwaredir}')
 locks = sorted(pathlib.Path('firmware').glob('piano-*.json'))
-builds = {json.loads(p.read_text()).get('stock_build') for p in locks} - {None}
-if len(builds) != 1:
-    sys.exit('the firmware locks must name one stock build')
+builds = sorted({json.loads(p.read_text()).get('stock_build') for p in locks} - {None})
+if not builds:
+    sys.exit('the firmware locks must name a stock build')
 topologies = [json.loads(pathlib.Path('device/audio', name).read_text())['topology']
               for name in ('diagnostic.json', 'card.json')]
 doc = pathlib.Path('%{buildroot}%{_datadir}/doc/%{name}')
 doc.mkdir(parents=True)
 (doc / 'inputs.json').write_text(json.dumps({
-    'stock_build': builds.pop(), 'files': rows,
+    'stock_builds': builds, 'files': rows,
     'topologies': [{k: t[k] for k in ('path', 'bytes', 'sha256')} for t in topologies],
 }, indent=2) + '\n')
 PY
