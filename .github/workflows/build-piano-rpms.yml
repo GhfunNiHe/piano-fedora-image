@@ -18,8 +18,8 @@ permissions:
 
 env:
   APT_REPO_URL: https://github.com/yzddmr6/xiaomipad-8pro-mainline/releases/download/apt
-  APT_INRELEASE_SHA256: b4747faf8fff41bb89211882c611da8eec1d26700f668b2cf26fdc75ca71dbf8
-  APT_PACKAGES_SHA256: eb61d65f48f2600af8741bfd0981d6015608549e73404ea97a7f1be93aa8140b
+  APT_INRELEASE_SHA256: 8ddc04f795d4f82215efcf0cf0b83173e8954698224f0ea8f17ff52d40994c66
+  APT_PACKAGES_SHA256: 2f0a65d66212530c4e4628125301aaf710ee26228a236d90e4316e56ebb61bec
   APT_KEYRING_URL: https://raw.githubusercontent.com/yzddmr6/xiaomipad-8pro-mainline/aa4095a02c8455dfabc3dc42a8bacdb11bacab6b/packaging/piano-archive-keyring/usr/share/keyrings/piano-archive-keyring.gpg
   APT_KEYRING_SHA256: d93e9b82ac560fb4ae7d64286e1f5ca70da754f0e5cab275398a34aba683e4b9
   GUNYAHVM_SOURCE_URL: https://github.com/yzddmr6/GunyahVM/releases/download/v1.7.0/gunyahvm-1.7.0-source.tar.zst
