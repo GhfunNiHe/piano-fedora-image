@@ -58,6 +58,12 @@ if [ ! -e "$initrd" ]; then
 fi
 [ -e "$initrd" ] || exit 0
 
+# Fedora's kernel postinst may leave a hostonly initramfs behind. Rebuild it
+# with the same portable --no-hostonly layout as the offline image builder.
+if command -v dracut >/dev/null 2>&1; then
+    dracut --force --no-hostonly --kver "$release" "$initrd"
+fi
+
 grep -qw 'piano.boot=persistent' /proc/cmdline || exit 0
 slot=$(sed -n 's/.*androidboot.slot_suffix=\([^ ]*\).*/\1/p' /proc/cmdline)
 if [ -z "$slot" ] && command -v qbootctl >/dev/null 2>&1; then
@@ -139,6 +145,7 @@ python3 "$tools/build-persistent-boot.py" \
     --key "$cfg/boot-signing.pem" \
     --bt-address-file "$cfg/bluetooth-address" \
     --wlan-address-file "$cfg/wlan-address" \
+    --no-serial \
     --output "$work/images"
 
 (

@@ -3,7 +3,7 @@
 
 Name:           piano-switch-boot
 Version:        1.5.0
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        Piano upstream boot image sets and system switch
 License:        MIT AND GPL-2.0-only
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -14,7 +14,7 @@ Source2:        avbtool.py
 Source3:        fedora-boot-compat.patch
 BuildRequires:  patch
 BuildRequires:  systemd-rpm-macros
-Requires:       piano-device-support qbootctl
+Requires:       piano-device-support qbootctl dracut
 Conflicts:      piano-switch-slot
 
 %description
@@ -95,6 +95,10 @@ install -Dm644 NOTICE \
 %systemd_postun_with_restart piano-slot-success.service piano-emergency-android.service
 
 %changelog
+* Tue Dec 01 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.5.0-5
+- Rebuild the persistent initramfs without Fedora's piano dracut module
+- Require dracut at runtime
+
 * Sun Nov 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.5.0-4
 - Follow the v1.6.5 piano-source payload
 - Refresh fedora-boot-compat.patch for the new piano-boot-update

@@ -3,7 +3,7 @@
 
 Name:           piano-switch-slot
 Version:        1.5.0
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        Piano local boot image hook and A/B slot switch
 License:        MIT AND GPL-2.0-only
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -16,7 +16,7 @@ Source4:        sta
 Source5:        piano-switch-to-android.desktop
 Source6:        aosp-mkbootimg.tar.gz
 Source7:        avbtool.py
-Requires:       piano-device-support qbootctl
+Requires:       piano-device-support qbootctl dracut
 Conflicts:      piano-switch-boot
 
 %description
@@ -64,6 +64,10 @@ install -Dm644 NOTICE \
 %{_datadir}/applications/piano-switch-to-android.desktop
 
 %changelog
+* Tue Dec 01 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.5.0-3
+- Rebuild the persistent initramfs without Fedora's piano dracut module
+- Pass --no-serial to the image builder and require dracut
+
 * Tue Nov 17 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.5.0-2
 - Build the local slot hook from upstream source and fixed AOSP helpers
 - Mark the architecture-independent package as noarch

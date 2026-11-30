@@ -3,7 +3,7 @@
 
 Name:           piano-device-support
 Version:        1.6.5
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Piano platform, touchscreen and user-space device support
 License:        MIT AND BSD-3-Clause AND BSD-2-Clause-Patent AND GPL-2.0-only AND Apache-2.0
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -23,6 +23,7 @@ Patch0001:      0001-pen-docked-bond-recovery.patch
 Patch0002:      0002-pipewire-enable-the-speaker-upmix.patch
 Patch0003:      0003-speaker-rotation-wait-for-plasma.patch
 Patch0004:      0004-dracut-resolve-the-fedora-busybox.patch
+Patch0005:      0005-dracut-do-not-replace-init.patch
 BuildRequires:  gcc-c++
 BuildRequires:  json-devel
 BuildRequires:  make
@@ -238,6 +239,10 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %changelog
+* Tue Dec 01 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.5-2
+- Keep dracut's /init in the persistent initramfs so the ADSP and CDSP
+  firmware installed by the piano dracut module is loaded before switch-root
+
 * Sun Nov 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.5-1
 - Follow the v1.6.5 device payload
 - Install the keyboard cover authentication service and udev rule

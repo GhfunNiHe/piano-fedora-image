@@ -105,7 +105,7 @@
              print(f'{release} owned the boot image set; rebuilding it for {latest}')
              main(['piano-boot-update', latest], root, run)
          else:
-@@ -106,12 +121,15 @@
+@@ -106,12 +121,16 @@
  
  def main(argv, root=Path('/'), run=subprocess.run):
      if argv[1:2] == ['--removed'] and len(argv) == 3:
@@ -120,6 +120,7 @@
 +    initrd = initrd_path(root, release)
 +    if initrd is None:
 +        raise SystemExit(f'No initramfs for {release}')
++    run(['dracut', '--force', '--no-hostonly', '--kver', release, str(initrd)], check=True)
      config = root / 'etc/piano'
      layout = json.loads((config / 'layout.json').read_text())
      if 'root_partlabel' in layout:
