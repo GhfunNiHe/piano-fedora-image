@@ -3,7 +3,7 @@
 
 Name:           piano-sensors
 Version:        0.1+20261112.1
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        Qualcomm ADSP sensor service and configuration for Piano
 License:        GPL-3.0-or-later AND MIT AND LicenseRef-Proprietary
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -23,7 +23,7 @@ BuildRequires:  ninja-build
 BuildRequires:  patchelf
 BuildRequires:  systemd-rpm-macros
 Requires:       python3 systemd systemd-udev
-Requires:       iio-sensor-proxy-ssc
+Requires:       iio-sensor-proxy
 Conflicts:      hexagonrpc hexagonrpcd
 
 %description
@@ -80,6 +80,8 @@ install -Dm644 piano-source/firmware/README.md \
     %{buildroot}%{_datadir}/doc/piano-sensors/firmware-policy.md
 install -Dm644 piano-source/LICENSES/LicenseRef-Proprietary-Firmware.txt \
     %{buildroot}%{_datadir}/doc/piano-sensors/proprietary-firmware.txt
+install -Dm644 piano-source/packaging/piano-iio-sensor-proxy/usr/lib/systemd/system/iio-sensor-proxy.service.d/piano.conf \
+    %{buildroot}%{_sysconfdir}/systemd/system/iio-sensor-proxy.service.d/piano.conf
 
 %files
 %license %{_datadir}/doc/piano-sensors/copyright
@@ -94,6 +96,7 @@ install -Dm644 piano-source/LICENSES/LicenseRef-Proprietary-Firmware.txt \
 %{_libexecdir}/piano/qrtr.py
 %{_libexecdir}/piano/sensors-prepare
 %{_unitdir}/piano-hexagonrpcd-sns.service
+%config(noreplace) %{_sysconfdir}/systemd/system/iio-sensor-proxy.service.d/piano.conf
 %{_udevrulesdir}/81-piano-sensors.rules
 %{_mandir}/man1/hexagonrpcd.1.gz
 %{_datadir}/piano/sensors
@@ -101,6 +104,7 @@ install -Dm644 piano-source/LICENSES/LicenseRef-Proprietary-Firmware.txt \
 %post
 %systemd_post piano-hexagonrpcd-sns.service
 systemctl enable piano-hexagonrpcd-sns.service >/dev/null 2>&1 || :
+systemctl enable iio-sensor-proxy.service >/dev/null 2>&1 || :
 if command -v udevadm >/dev/null 2>&1; then
     udevadm control --reload-rules || :
     udevadm trigger --subsystem-match=misc || :
@@ -116,6 +120,10 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %changelog
+* Mon Nov 30 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.1+20261112.1-5
+- Use the pocketblue iio-sensor-proxy
+- Move the SensorProxy drop-in to /etc and enable the service here
+
 * Wed Nov 25 2026 Piano RPM template <noreply@localhost> - 0.1+20261112.1-4
 - Add MIT: sensors-prepare, piano-hexagonrpcd-sns.service, the udev rule and
   qrtr.py carry MIT SPDX headers next to the GPL-3.0-or-later daemon

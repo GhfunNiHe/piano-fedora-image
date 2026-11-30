@@ -1,0 +1,184 @@
+# 上游组件更新约定
+
+本仓库把上游 [`yzddmr6/xiaomipad-8pro-mainline`](https://github.com/yzddmr6/xiaomipad-8pro-mainline)
+的 ARM64 载荷与源码转换为 Fedora RPM。上游发布 tag 是唯一的同步基准；发布说明只作索引，
+实际版本必须从仓库内的固定清单和上游产物读取。
+
+## 固定来源
+
+| 项目 | 位置 | 约定 |
+| --- | --- | --- |
+| 用户态与打包源码 | 上游 release tag | `.github/workflows/build-piano-rpms.yml` 的 `UPSTREAM_TAG` / `UPSTREAM_COMMIT` 必须指向 tag 及其 peeled commit |
+| 内核源码 | <https://github.com/yzddmr6/linux-sm8750> | 跟踪 `main` 分支；`kernel-sm8750.spec` 的 `KERNEL_COMMIT` 与上游 `kernel/source.json` 一致 |
+| Debian 载荷 | 上游 `apt` release | `APT_INRELEASE_SHA256` / `APT_PACKAGES_SHA256` 每次上游刷新索引后更新，keyring 固定在引入签名源时的 commit |
+| 内核配置 | `linux-image-<kernel_release>` deb | 只从 `/boot/config-*` 提取，禁止手工生成或沿用旧 ABI 的配置 |
+
+上游 `kernel/source.json` 的 `url` 字段可能仍带旧仓库名，实际以重定向后的
+`linux-sm8750` 为准。归档顶层目录为 `linux-sm8750-<commit>`，`%autosetup -n`
+必须与 `Source0` 文件名保持一致。
+
+## 更新判定
+
+先读上游 `packaging/desktop-packages.json`、`kernel/source.json` 与 `kernel/abi.json`，
+再对照上一基准 tag 的差异，不按发布说明逐条猜：
+
+- `linux-image-*` 变化：更新内核包与 `piano-kernel.config`。
+- `gunyahvm` 版本变化：该组件来自独立 GunyahVM release，更新 spec 及 workflow 中的
+  `GUNYAHVM_SOURCE_*`。
+- `piano-device-support`、`piano-camerad`、`piano-sensors`
+  的 Debian 版本未变时，RPM 内容不变；但 workflow 会按新 tag 重新生成
+  `piano-source-v<tag>.tar.gz`，所有引用该源的 spec 必须同步改 `Source` 名称。
+  `iio-sensor-proxy` 不再跟随上游源码树，改由 pocketblue:common 提供。
+- `device/`、`packaging/`、`tools/`、`firmware/` 中只有实际被 RPM 打包的文件变化时
+  才需要 bump `Release` 并写 changelog。
+- `device/power/tuned` 在 Fedora 由 `piano-device-support/power/*.conf` 承载时，逐文件
+  对照上游，不能只看包版本。
+- 原厂 stock DTB/DTBO 只在原厂基线变化时更新，由 `stock/PROVENANCE.json` 记录；内核源码
+  更新不自动替换 stock 输入。
+
+## 内核更新步骤
+
+1. 确认 `linux-sm8750` 的 `main` HEAD 与上游 tag 的 commit 关系。当前 `kernel/source.json`
+   的 commit 应同时是 tag 与 `main` 的 HEAD；若 `main` 领先，先评审新提交再决定是否采用。
+2. 更新 `kernel-sm8750.spec`：`kernel_url`、`KERNEL_COMMIT`、`KERNEL_SHORT`、`Source0`
+   文件名、`%autosetup -n` 目录名、`Release` 和 changelog。
+3. 从签名 APT 索引选择目标 `linux-image-<kernel_release>`，按索引 `SHA256` 校验后解包，
+   提取 `/boot/config-<kernel_release>` 替换 `piano-kernel.config`，并与
+   `kernel/abi.json` 的 `config_sha256` 比对。
+4. 在新内核源码上对全部补丁执行 `git apply --check`。补丁必须基于新 commit 重新生成；
+   只改 `Source-commit` 行不算适配。
+5. 本地补丁职责：
+   - `0001` Xiaomi MCA：只保留 MiPPS UFP VDM 超时后的一次 DFP 重试，以及失败时恢复
+     UFP 数据角色。不得接管 USB controller role；自 v1.6.3 起上游通过
+     `sm8750-erhai.dts` 的 `mode-switch`、UCSI connector 查找修复和 Type-C mux 修复
+     负责 USB 主机/设备模式。
+   - `0002` ASoC、`0004` ath12k 热重启复位：按上游源码变化逐条复核。
+   - THP 不再有本地内核补丁。`piano-device-support` 运行的是上游
+     `piano-thp-live`，只使用驱动自带的 misc 独占流和笔 ioctl；
+     `/proc/nvt_thp_*` 属于已移除的 piano-fedora 运行期，不要为它再加 proc 兼容层。
+6. 不采用上游 `kernel_release` 作为 Fedora 发行字符串；Fedora 继续使用
+   `7.4.0-rc2-sm8750-g<commit>`。
+
+## 用户态组件更新步骤
+
+1. 更新 workflow 的 `UPSTREAM_TAG`、`UPSTREAM_COMMIT`、APT 索引校验和，并把 8 个引用上游
+   源码树 spec 里的 `%global upstream_tag` 改成新 tag：`piano-camerad`、`piano-device-support`、
+   `piano-sensors`、`piano-switch-boot`、`piano-switch-slot`、`qcom-npu`、
+   `piano-vm`（写 `SourceN: piano-source-%{upstream_tag}.tar.gz`）和
+   `xiaomi-piano-firmware`（写 `Source0: piano-firmware-%{upstream_tag}.tar.gz`）。workflow
+   会校验宏值与 `UPSTREAM_TAG` 一致。
+2. 在新 tag 下核对每个 spec 的 `Source` 引用名称与 workflow 生成的 tarball 名称一致。
+3. 按组件映射判断内容是否真的变化；内容变化才 bump `Release`，并在 `%changelog` 写明
+   上游版本与本仓库适配点。
+4. Debian 包一律从签名 APT 源按 `Packages` 索引校验后取用，不手工替换 deb；本地覆盖文件
+   只用于 Fedora 适配，并保持与上游文件分离。
+5. `piano-device-support` 不再转换 Ubuntu deb：`Source0` 是同一个 `piano-source-<tag>.tar.gz`，
+   `%build` 直接 `make -C device/piano-thp build/piano-thp-live`，载荷由
+   `packaging/piano-device-support`、`device/charge-policy` 和少量 `device/*` 脚本组成。
+   Fedora 与上游的差异一律以补丁形式维护，不整文件覆盖：
+
+   | 补丁 | 内容 |
+   | --- | --- |
+   | `0001-pen-docked-bond-recovery` | M80p 笔座蓝牙 bond 失效后自动重配、空 HID 身份重连 |
+   | `0002-pipewire-enable-the-speaker-upmix` | 两份 up-mix 配置补上 `channelmix.upmix = true` |
+   | `0003-speaker-rotation-wait-for-plasma` | 旋转服务在上游的 `After=` 里加上 `plasma-workspace.target` |
+   | `0004-dracut-resolve-the-fedora-busybox` | dracut 用发行版 BusyBox，`inst_binary` 带出依赖库 |
+
+   只有 `piano-speaker-rotation.py`（Fedora 自己的 Mutter/KScreen 版本）和 OTA 提取的
+   两份校准 JSON 是独立文件；其余全部来自源码树。补丁随上游源码变化重新生成，删掉或
+   改名上游文件时先核对这份 spec。
+6. `xiaomi-piano-firmware` 也从源码树构建：`%build` 用 `m4` + `alsatplg` 从 `device/audio`
+   编译两个 ALSA 拓扑（依赖 `audioreach-topology` 的固定 commit，`AUDIOREACH_SOURCE_*` 钉住），
+   并用 `device/audio/{diagnostic,card}.json` 的 size/SHA256 校验，工具链改了字节就构建失败；
+   `%install` 调 `tools/firmware_payload.py` 按 `firmware/piano-*.json` 铺固件并生成 `inputs.json`。
+7. 上游 KSU 模块、Ubuntu 镜像、桌面/Mesa 包不属于本仓库产物，不随 tag 自动打包。
+
+## Source 能否直接写链接
+
+第三方、按 commit 固定的归档可以直接写成 `SourceN: <URL>#/<文件名>`，`spectool -g` 或
+`rpmbuild` 前一步就能取到，不必先进 CI 暂存；CI 仍保留带 `SHA256` 校验的下载步骤，文件已
+存在时 `spectool` 会跳过。
+
+| 已在 spec 里写链接 | 说明 |
+| --- | --- |
+| `casilda`、`qualcomm-iris-vaapi`、`hexagonrpc`（`piano-sensors`） | 上游池 / codeload / GitHub 归档 |
+| `gunyahvm`、`libjpeg-turbo8`（`gunyahvm-macos`） | 上游 release 与 Ubuntu 池 |
+| `kernel-sm8750` 的 `Source0`、`v4l2loopback` | GitHub / Ubuntu 归档 |
+| `piano-vm` 的 `crosvm`、`minijail` | codeload，提交号即宏；与 CI 暂存字节一致 |
+| `xiaomi-piano-firmware` 的 `audioreach-topology` | GitHub `archive/<commit>`（与 codeload 字节相同） |
+
+只能生成、不能写链接的：
+
+- `piano-source-<tag>.tar.gz`：`git archive` 带路径白名单，刻意排除 `firmware/` 里的二进制；
+  直接指向 GitHub tag 归档会把整个仓库（含固件）拉进 SRPM，解包目录名也变成 `<repo>-<tag>`。
+- `piano-firmware-<tag>.tar.gz`：固件包专用的第二个白名单包（`firmware/` + `device/audio` +
+  `tools/firmware_payload.py` + 许可证，约 31 MB），不让 53 MB 的固件树进到其他 7 个包的 SRPM。
+- `crosvm-vendor.tar.gz`（`cargo vendor` 输出）、`fedora-aarch64-sysroot.tar.gz`（下载 RPM 后组装）、
+  `aosp-mkbootimg.tar.gz`（从 AOSP 仓库挑三个文件并按文件校验）、`avbtool.py`（仓库内 vendored 副本）。
+- `qcom-npu` 的 `llama`/`fastrpc`/`hexagon-sdk`/模型/Ubuntu deb：URL 都在上游
+  `packaging/npu/sources.json` 里，由 `qcom-npu/stage-sources.py` 按大小和 `SHA256` 落盘；
+  再在 spec 里写一份会变成两处真相，而且其中两个是数百 MB 的大文件。
+- `piano-vm-windows.deb`、`gunyahvm.deb`：来自签名 APT 源，用 `InRelease`/`Packages` 校验；
+  换成裸链接会丢掉签名校验。
+- 仓库自带的补丁、`runtime.json`、`zz-piano-boot`/`sta`/desktop 文件、THP 校准 JSON：
+  本来就是本仓库产物。
+
+## THP 触控与笔校准
+
+上游按台校准：`piano-thp-live` 只接受一个 `thp-calibration.json`，由机主从自己机器的
+原厂 `/odm/firmware/piano_nova_<panel>_thp_config.ini` 提取。Fedora 不能分发按台数据，
+因此随包带**公开 OTA 里同一份 odm 配置**导出的两份面板校准：
+
+| 文件 | 面板 | `project_vendor_id` | 原厂 ini 的 sha256 |
+| --- | --- | --- | --- |
+| `piano-device-support/thp/piano-csot-thp-calibration.json` | CSOT | 4 | `32f59bf4d6410b72fc8671efaa2e60dd243c41e281c2f860db8f1ce019518274` |
+| `piano-device-support/thp/piano-boe-thp-calibration.json` | BOE | 26 | `7312773b68671c7907bee4aba83cdb88e74568aa0fea9ddedaad8f2b1c52d910` |
+
+来源：公开 OTA `piano_images_OS4.0.5.0.XPYCNXM_20261021.0000.00_17.0_cn`，
+`images/super.img` → `odm_a` → `/firmware/piano_nova_{csot,boe}_thp_config.ini`。
+重新生成（输出需与仓库内文件逐字节一致）：
+
+```sh
+python3 ../xiaomipad-8pro-mainline/tools/extract-thp-calibration.py \
+    --input piano_nova_csot_thp_config.ini \
+    --output piano-device-support/thp/piano-csot-thp-calibration.json
+```
+
+生成物同时含手指电极表、`pen`（P81c，vendor 3）和 `m80p`（普通笔，vendor 1）三段，
+上游按蓝牙 HID 型号选择笔档。运行时由 `/usr/libexec/piano/piano-thp-calibration` 读
+`/sys/class/misc/nvt-thp-*/device/panel_vendor` 选对应文件；若机主按上游文档放了
+`/etc/piano/thp-calibration.json`，以该按台文件为准。上游 `piano-thp.service`、
+`71-piano.rules` 的 `/dev/piano-touch` 别名和 udev 激活都保持原样，只用一个 drop-in
+覆盖 `ExecStart`。`piano-thp-live` 由本包从 `device/piano-thp` 现场编译，不取预制二进制。
+
+## 许可证字段
+
+Fedora 要求 `License:` 是 SPDX 表达式：包内不同文件适用不同许可证时用大写 `AND`
+连接（全部适用），可二选一时用 `OR`，带例外时用 `WITH`，必要时加括号分组。
+逗号、小写 `and`/`or`、`and/or` 都不是合法写法。
+
+- 按**实际打包的文件**取集合：`piano-vm` 主包只装自家脚本（`MIT AND GPL-2.0-only`），
+  crosvm 与其 vendored crates 的许可证归 `piano-crosvm` 子包。
+- 源文件头部有 `SPDX-License-Identifier` 的以头部为准（`piano-sensors` 因此多了 `MIT`）；
+  没有头部的按仓库根 `LICENSE`（MIT）算。
+- 专有二进制用 `LicenseRef-*`：`LicenseRef-Proprietary-Firmware`（固件、DSP 镜像）、
+  `LicenseRef-Proprietary`（sensor 固件）。
+- `kernel-sm8750` 直接采用 Fedora 自己 `kernel-core` 的完整表达式，覆盖内核树里
+  全部 SPDX 标识，也包括随包安装的 `v4l2loopback`（GPL-2.0-only）。
+- `%license` 必须真的装上对应文本；`xiaomi-piano-firmware` 装
+  `LicenseRef-Proprietary-Firmware.txt` 与 `audioreach-BSD-3-Clause.txt`。
+
+## 发版检查清单
+
+```sh
+git -C ../linux-sm8750 rev-parse main
+sha256sum kernel-sm8750/piano-kernel.config          # 对照 kernel/abi.json
+git -C ../linux-sm8750 apply --check kernel-sm8750/000*.patch
+rpmspec -q --qf '%{name}-%{version}-%{release}\n' */*.spec
+grep -h '%global upstream_tag' */*.spec | sort -u    # 应与 workflow 的 UPSTREAM_TAG 一致
+python3 -c 'import yaml; yaml.safe_load(open(".github/workflows/build-piano-rpms.yml"))'
+```
+
+CI 构建后还要确认：`piano-source-v<tag>.tar.gz` 已被所有相关 spec 引用、APT 校验和未失效、
+内核文件列表中的 release 与实际 `KERNEL_RELEASE` 一致。构建通过不等于真机通过，USB 角色、
+充电与启动槽位仍需在设备上验收。
