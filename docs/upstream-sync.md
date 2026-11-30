@@ -12,6 +12,8 @@
 | 内核源码 | <https://github.com/yzddmr6/linux-sm8750> | 跟踪 `main` 分支；`kernel-sm8750.spec` 的 `KERNEL_COMMIT` 与上游 `kernel/source.json` 一致 |
 | Debian 载荷 | 上游 `apt` release | `APT_INRELEASE_SHA256` / `APT_PACKAGES_SHA256` 每次上游刷新索引后更新，keyring 固定在引入签名源时的 commit |
 | 内核配置 | `linux-image-<kernel_release>` deb | 只从 `/boot/config-*` 提取，禁止手工生成或沿用旧 ABI 的配置 |
+| iio-sensor-proxy | COPR `pocketblue:common` | 外部 RPM，本仓库不再构建；设备侧自行启用该源 |
+| libssc | Terra（`https://repos.fyralabs.com/terra$releasever`） | iio-sensor-proxy 的运行时依赖，本仓库不打包 |
 
 上游 `kernel/source.json` 的 `url` 字段可能仍带旧仓库名，实际以重定向后的
 `linux-sm8750` 为准。归档顶层目录为 `linux-sm8750-<commit>`，`%autosetup -n`
@@ -28,7 +30,9 @@
 - `piano-device-support`、`piano-camerad`、`piano-sensors`
   的 Debian 版本未变时，RPM 内容不变；但 workflow 会按新 tag 重新生成
   `piano-source-v<tag>.tar.gz`，所有引用该源的 spec 必须同步改 `Source` 名称。
-  `iio-sensor-proxy` 不再跟随上游源码树，改由 pocketblue:common 提供。
+  `iio-sensor-proxy` 不再跟随上游源码树，改由 pocketblue:common 提供；它的
+  `libssc` 运行时依赖由 Terra（`repos.fyralabs.com/terra$releasever`）提供，
+  本仓库不打包。
 - `device/`、`packaging/`、`tools/`、`firmware/` 中只有实际被 RPM 打包的文件变化时
   才需要 bump `Release` 并写 changelog。
 - `device/power/tuned` 在 Fedora 由 `piano-device-support/power/*.conf` 承载时，逐文件

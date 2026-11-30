@@ -68,9 +68,6 @@ jobs:
             rpm-build rpmdevtools rust \
             sccache systemd-rpm-macros tar unzip
           dnf upgrade -y zstd libzstd
-          dnf install -y --nogpgcheck \
-            --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' \
-            terra-release
           rpmdev-setuptree
           mkdir -p "$HOME/rpmbuild/tmp"
           mkdir -p "$HOME/.cache/ccache" "$HOME/.cache/sccache"
