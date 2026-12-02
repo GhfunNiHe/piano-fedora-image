@@ -18,12 +18,12 @@ permissions:
 
 env:
   APT_REPO_URL: https://github.com/yzddmr6/xiaomipad-8pro-mainline/releases/download/apt
-  APT_INRELEASE_SHA256: 8ddc04f795d4f82215efcf0cf0b83173e8954698224f0ea8f17ff52d40994c66
-  APT_PACKAGES_SHA256: 2f0a65d66212530c4e4628125301aaf710ee26228a236d90e4316e56ebb61bec
+  APT_INRELEASE_SHA256: f557f9ec18366a32ad163ba2fd21dcede23dd3f54887cb386f22c302f77f2a24
+  APT_PACKAGES_SHA256: 00f65f16d867ca5ff94d40adfb3971bddb0af4026df8cec53a270b76fee5e873
   APT_KEYRING_URL: https://raw.githubusercontent.com/yzddmr6/xiaomipad-8pro-mainline/aa4095a02c8455dfabc3dc42a8bacdb11bacab6b/packaging/piano-archive-keyring/usr/share/keyrings/piano-archive-keyring.gpg
   APT_KEYRING_SHA256: d93e9b82ac560fb4ae7d64286e1f5ca70da754f0e5cab275398a34aba683e4b9
-  GUNYAHVM_SOURCE_URL: https://github.com/yzddmr6/GunyahVM/releases/download/v1.7.0/gunyahvm-1.7.0-source.tar.zst
-  GUNYAHVM_SOURCE_SHA256: da1e9a70cdf134084415361ae065cf286c660f5c022ec02c0dc8003b62771c8b
+  GUNYAHVM_SOURCE_URL: https://github.com/yzddmr6/GunyahVM/releases/download/v1.8.0/gunyahvm-1.8.0-source.tar.zst
+  GUNYAHVM_SOURCE_SHA256: b8d8b94a2e3f06f9f24cfe85f1d23e92606e6607505996c9a46e667deab27c07
   GUNYAHVM_LIBJPEG_TURBO8_URL: https://ports.ubuntu.com/ubuntu-ports/pool/main/libj/libjpeg-turbo/libjpeg-turbo8_2.1.5-4ubuntu4_arm64.deb
   GUNYAHVM_LIBJPEG_TURBO8_SHA256: cd6cac6155d81d8d2e4a53693a7c91b42b26d1e84d018792d319c24cddaaf9d8
   CASILDA_SOURCE_URL: https://archive.ubuntu.com/ubuntu/pool/universe/c/casilda/casilda_1.4.0.orig.tar.xz
@@ -44,8 +44,8 @@ env:
   AOSP_UNPACK_BOOTIMG_SHA256: 06b54dd9a07c5281778e29e234e76f6e3faee8bf0c904a5ef88fdee30eeed12e
   AUDIOREACH_SOURCE_URL: https://codeload.github.com/linux-msm/audioreach-topology/tar.gz/2af1f1ebb8d4fd03b5f53891467ddde2e208a8a0
   AUDIOREACH_SOURCE_SHA256: 20d75711af46e1d3354e912fdcb1193888d4201d133cac96cd3c11bc3863730f
-  UPSTREAM_TAG: v1.6.5
-  UPSTREAM_COMMIT: 9654edb8cb726eafec34afb77602b3e4bca56527
+  UPSTREAM_TAG: v1.6.6
+  UPSTREAM_COMMIT: 85ea1bd88377add012a925b83a95551af27476dd
 
 jobs:
   build:
@@ -262,9 +262,9 @@ jobs:
               print(f"Verified {name} {entry['Version']} ({entry['Architecture']}) -> {source_name}")
           PY
           curl --fail --location --retry 3 \
-            --output "$HOME/rpmbuild/SOURCES/gunyahvm-1.7.0-source.tar.zst" \
+            --output "$HOME/rpmbuild/SOURCES/gunyahvm-1.8.0-source.tar.zst" \
             "$GUNYAHVM_SOURCE_URL"
-          echo "$GUNYAHVM_SOURCE_SHA256  $HOME/rpmbuild/SOURCES/gunyahvm-1.7.0-source.tar.zst" |
+          echo "$GUNYAHVM_SOURCE_SHA256  $HOME/rpmbuild/SOURCES/gunyahvm-1.8.0-source.tar.zst" |
             sha256sum -c -
           curl --fail --location --retry 3 \
             --output "$HOME/rpmbuild/SOURCES/libjpeg-turbo8_2.1.5-4ubuntu4_arm64.deb" \

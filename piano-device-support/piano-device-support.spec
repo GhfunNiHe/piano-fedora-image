@@ -1,9 +1,9 @@
 %global debug_package %{nil}
-%global upstream_tag v1.6.5
+%global upstream_tag v1.6.6
 
 Name:           piano-device-support
-Version:        1.6.5
-Release:        2%{?dist}
+Version:        1.6.6
+Release:        1%{?dist}
 Summary:        Piano platform, touchscreen and user-space device support
 License:        MIT AND BSD-3-Clause AND BSD-2-Clause-Patent AND GPL-2.0-only AND Apache-2.0
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -239,6 +239,10 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %changelog
+* Wed Dec 02 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.6-1
+- Follow the v1.6.6 device payload
+- Declare the tablet's actual USB current draw in developer mode
+
 * Tue Dec 01 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.5-2
 - Keep dracut's /init in the persistent initramfs so the ADSP and CDSP
   firmware installed by the piano dracut module is loaded before switch-root

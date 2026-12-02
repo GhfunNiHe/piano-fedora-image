@@ -3,7 +3,7 @@
 %global __requires_exclude ^libvirglrenderer\\.so\\.1
 
 Name:           gunyahvm
-Version:        1.7.0
+Version:        1.8.0
 Release:        1%{?dist}
 Summary:        Linux, Windows and macOS virtual machines on Qualcomm Gunyah
 License:        GPL-2.0-only AND MIT AND BSD-2-Clause-Patent AND Apache-2.0
@@ -269,6 +269,11 @@ for process in Path('/proc').glob('[0-9]*'):
 PY
 
 %changelog
+* Wed Dec 02 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.8.0-1
+- Update GunyahVM to 1.8.0 from the pinned upstream source release
+- Let an open display take the whole window and keep the macOS display
+  updating while several guest applications run
+
 * Sun Nov 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.7.0-1
 - Update GunyahVM to 1.7.0 from the pinned upstream source release
 - Apply the runtime virglrenderer guest-buffer patch before building
