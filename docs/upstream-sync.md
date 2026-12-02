@@ -13,7 +13,7 @@
 | Debian 载荷 | 上游 `apt` release | `APT_INRELEASE_SHA256` / `APT_PACKAGES_SHA256` 每次上游刷新索引后更新，keyring 固定在引入签名源时的 commit |
 | 内核配置 | `linux-image-<kernel_release>` deb | 只从 `/boot/config-*` 提取，禁止手工生成或沿用旧 ABI 的配置 |
 | iio-sensor-proxy | COPR `pocketblue:common` | 外部 RPM，本仓库不再构建；设备侧自行启用该源 |
-| libssc | Terra（`https://repos.fyralabs.com/terra$releasever`） | iio-sensor-proxy 的运行时依赖，本仓库不打包 |
+| libssc | [Terra](terrapkg.com) / COPR [pocketblue:common](https://copr.fedorainfracloud.org/coprs/pocketblue/common/) | iio-sensor-proxy 的运行时依赖，本仓库不打包 |
 
 上游 `kernel/source.json` 的 `url` 字段可能仍带旧仓库名，实际以重定向后的
 `linux-sm8750` 为准。归档顶层目录为 `linux-sm8750-<commit>`，`%autosetup -n`
@@ -56,8 +56,8 @@
      UFP 数据角色。不得接管 USB controller role；自 v1.6.3 起上游通过
      `sm8750-erhai.dts` 的 `mode-switch`、UCSI connector 查找修复和 Type-C mux 修复
      负责 USB 主机/设备模式。
-   - `0002` ASoC、`0004` ath12k 热重启复位：按上游源码变化逐条复核。
-   - THP 不再有本地内核补丁。`piano-device-support` 运行的是上游
+   - `0002` ASoC:按上游源码变化逐条复核。
+   - `0004` ath12k 热重启复位:上游已修复。补丁已不再使用。 THP 不再有本地内核补丁。`piano-device-support` 运行的是上游
      `piano-thp-live`，只使用驱动自带的 misc 独占流和笔 ioctl；
      `/proc/nvt_thp_*` 属于已移除的 piano-fedora 运行期，不要为它再加 proc 兼容层。
 6. 不采用上游 `kernel_release` 作为 Fedora 发行字符串；Fedora 继续使用
@@ -140,10 +140,10 @@
 
 来源：公开 OTA `piano_images_OS4.0.5.0.XPYCNXM_20261021.0000.00_17.0_cn`，
 `images/super.img` → `odm_a` → `/firmware/piano_nova_{csot,boe}_thp_config.ini`。
-重新生成（输出需与仓库内文件逐字节一致）：
+重新生成（使用上游工具，输出需与仓库内文件逐字节一致）：
 
 ```sh
-python3 ../xiaomipad-8pro-mainline/tools/extract-thp-calibration.py \
+python3 xiaomipad-8pro-mainline/tools/extract-thp-calibration.py \
     --input piano_nova_csot_thp_config.ini \
     --output piano-device-support/thp/piano-csot-thp-calibration.json
 ```
@@ -175,9 +175,9 @@ Fedora 要求 `License:` 是 SPDX 表达式：包内不同文件适用不同许�
 ## 发版检查清单
 
 ```sh
-git -C ../linux-sm8750 rev-parse main
+git -C linux-sm8750 rev-parse main
 sha256sum kernel-sm8750/piano-kernel.config          # 对照 kernel/abi.json
-git -C ../linux-sm8750 apply --check kernel-sm8750/000*.patch
+git -C linux-sm8750 apply --check kernel-sm8750/000*.patch
 rpmspec -q --qf '%{name}-%{version}-%{release}\n' */*.spec
 grep -h '%global upstream_tag' */*.spec | sort -u    # 应与 workflow 的 UPSTREAM_TAG 一致
 python3 -c 'import yaml; yaml.safe_load(open(".github/workflows/build-piano-rpms.yml"))'
