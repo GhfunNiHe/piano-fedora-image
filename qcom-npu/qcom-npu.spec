@@ -6,28 +6,21 @@
 
 Name:           qcom-npu-runtime
 Version:        0.1+git20261112.e1f7593
-Release:        6%{?dist}
-Summary:        Qualcomm Hexagon v79 FastRPC and local NPU demo runtime
+Release:        7%{?dist}
+Summary:        Qualcomm Hexagon v79 NPU demo runtime using Fedora FastRPC
 License:        MIT AND BSD-3-Clause
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
 ExclusiveArch:  aarch64
 Source0:        piano-source-%{upstream_tag}.tar.gz
 Source1:        llama.tar.gz
-Source2:        fastrpc.tar.gz
 Source3:        hexagon-sdk-v6.7.0.0-amd64-lnx.tar.xz
 Source4:        Qwen3-0.6B-Q4_0.gguf
-Source5:        libbsd-dev_0.12.1-1build1.1_arm64.deb
-Source6:        libbsd0_0.12.1-1build1.1_arm64.deb
-Source7:        libmd-dev_1.1.0-2build1.1_arm64.deb
-Source8:        libmd0_1.1.0-2build1.1_arm64.deb
-Source9:        libyaml-dev_0.2.5-1build1_arm64.deb
-Source10:       libyaml-0-2_0.2.5-1build1_arm64.deb
 Source11:       fedora-aarch64-sysroot.tar.gz
 Patch0:         build-npu-fedora-sysroot.patch
-Requires:       glibc >= 2.38 libstdc++ >= 13 libgcc libbsd libmd libyaml
+Patch1:         0002-use-fedora-fastrpc.patch
+Requires:       glibc >= 2.38 libstdc++ >= 13 libgcc
+Requires:       fastrpc
 Requires:       python3 systemd systemd-udev qcom-npu-dsp
-BuildRequires:  autoconf
-BuildRequires:  automake
 BuildRequires:  binutils-aarch64-linux-gnu
 BuildRequires:  cmake
 BuildRequires:  dpkg
@@ -35,7 +28,6 @@ BuildRequires:  gcc-aarch64-linux-gnu
 BuildRequires:  gcc-c++
 BuildRequires:  gcc-c++-aarch64-linux-gnu
 BuildRequires:  git
-BuildRequires:  libtool
 BuildRequires:  make
 BuildRequires:  ninja-build
 BuildRequires:  patch
@@ -44,8 +36,9 @@ BuildRequires:  python3
 BuildRequires:  systemd-rpm-macros
 
 %description
-Source-built Qualcomm FastRPC and llama.cpp Hexagon v79 runtime with a hybrid
-CPU/NPU demo. The NPU firmware is shipped in a separate device-specific package.
+llama.cpp Hexagon v79 runtime with a hybrid CPU/NPU demo, using the Fedora
+FastRPC runtime package. The NPU firmware is shipped in a separate
+device-specific package.
 
 %package -n piano-npu-dsp
 Summary:        Stock Hexagon DSP firmware for Xiaomi Pad 8 Pro
@@ -72,8 +65,7 @@ Qwen3 0.6B Q4_0 model used by the offline npu-demo command.
 %autosetup -n piano-source -p1
 install -d %{_builddir}/npu-cache
 install -m0644 \
-    %{SOURCE1} %{SOURCE2} %{SOURCE3} %{SOURCE4} \
-    %{SOURCE5} %{SOURCE6} %{SOURCE7} %{SOURCE8} %{SOURCE9} %{SOURCE10} \
+    %{SOURCE1} %{SOURCE3} %{SOURCE4} \
     %{_builddir}/npu-cache/
 install -d %{_builddir}/fedora-aarch64-sysroot
 tar -xzf %{SOURCE11} -C %{_builddir}/fedora-aarch64-sysroot
@@ -96,6 +88,7 @@ cp -a runtime/usr/. %{buildroot}/usr/
 mkdir -p %{buildroot}%{_libdir}
 cp -a %{buildroot}/usr/lib/aarch64-linux-gnu/. %{buildroot}%{_libdir}/
 rm -rf %{buildroot}/usr/lib/aarch64-linux-gnu
+rm -f %{buildroot}%{_libdir}/libcdsp*.so*
 sed -i 's|/usr/lib/aarch64-linux-gnu|%{_libdir}|g' %{buildroot}%{_bindir}/npu-demo
 cp -a firmware/usr/. %{buildroot}/usr/
 cp -a model/usr/. %{buildroot}/usr/
@@ -114,15 +107,16 @@ ldconfig
 
 %files
 %license %{_datadir}/doc/qcom-npu-runtime/llama-LICENSE
-%license %{_datadir}/doc/qcom-npu-runtime/fastrpc-LICENSE
 %doc %{_datadir}/doc/qcom-npu-runtime/README.md
 %doc %{_datadir}/doc/qcom-npu-runtime/sources.json
 %doc %{_datadir}/doc/qcom-npu-runtime/build.json
 %{_bindir}/npu-demo
 %{_libdir}/qcom-npu
-%{_libdir}/libcdsp*.so*
 %{_udevrulesdir}/70-qcom-npu.rules
-%{_datadir}/qcom/conf.d/90-mainline-npu.yaml
+%dir %{_datadir}/hexagon-dsp
+%dir %{_datadir}/hexagon-dsp/conf.d
+%{_datadir}/hexagon-dsp/conf.d/90-mainline-npu.yaml
+%{_datadir}/hexagon-dsp/npu-dsp
 %{_datadir}/qcom-npu/prompt.txt
 %{_sysusersdir}/qcom-npu.conf
 %{_modulesloaddir}/qcom-npu.conf
@@ -137,6 +131,10 @@ ldconfig
 %{_datadir}/qcom-npu/Qwen3-0.6B-Q4_0.gguf
 
 %changelog
+* Fri Dec 04 2026 Piano RPM template <noreply@localhost> - 0.1+git20261112.e1f7593-7
+- Use Fedora's fastrpc package instead of building and bundling FastRPC
+- Move the NPU DSP configuration under /usr/share/hexagon-dsp for Fedora fastrpc
+
 * Tue Nov 17 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.1+git20261112.e1f7593-6
 - Stop treating Hexagon DSP runtime files as Fedora host library dependencies
 - Filter link-time libc.so and libgcc.so requirements from the runtime package

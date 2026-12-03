@@ -3,7 +3,7 @@
 
 Name:           piano-sensors
 Version:        0.1+20261112.1
-Release:        5%{?dist}
+Release:        6%{?dist}
 Summary:        Qualcomm ADSP sensor service and configuration for Piano
 License:        GPL-3.0-or-later AND MIT AND LicenseRef-Proprietary
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -25,6 +25,7 @@ BuildRequires:  systemd-rpm-macros
 Requires:       python3 systemd systemd-udev
 Requires:       iio-sensor-proxy
 Conflicts:      hexagonrpc hexagonrpcd
+Conflicts:      fastrpc-services
 
 %description
 Qualcomm ADSP FastRPC sensor service and the device-specific ODM/vendor
@@ -120,6 +121,9 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %changelog
+* Fri Dec 04 2026 Piano RPM template <noreply@localhost> - 0.1+20261112.1-6
+- Conflict with fastrpc-services so its root-PD udev rules cannot claim the secure ADSP node
+
 * Mon Nov 30 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.1+20261112.1-5
 - Use the pocketblue iio-sensor-proxy
 - Move the SensorProxy drop-in to /etc and enable the service here

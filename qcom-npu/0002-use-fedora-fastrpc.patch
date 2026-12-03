@@ -1,0 +1,89 @@
+--- a/tools/build-npu.py
++++ b/tools/build-npu.py
+@@ -50,21 +50,19 @@
+             finally:tmp.unlink(missing_ok=True)
+         if f.stat().st_size!=row['bytes'] or sha(f)!=row['sha256']:raise ValueError('cached input identity mismatch: '+f.name)
+         return f
+-    archives={k:get(v) for k,v in inputs.items() if isinstance(v,dict)}
+-    dependencies=[get(row) for row in inputs['build-dependencies']]
++    archives={k:get(v) for k,v in inputs.items() if isinstance(v,dict) and k!='fastrpc'}
+     a.output.mkdir(parents=True,exist_ok=False)
+     b=a.output;source=b/'source';source.mkdir()
+-    for key in ('llama','fastrpc','hexagon-sdk'):
++    for key in ('llama','hexagon-sdk'):
+         dest=source/key;dest.mkdir()
+         with tarfile.open(archives[key]) as t:t.extractall(dest,filter='data')
+-    llama=next((source/'llama').iterdir());rpc=next((source/'fastrpc').iterdir());sdk=next((source/'hexagon-sdk').iterdir())
++    llama=next((source/'llama').iterdir());sdk=next((source/'hexagon-sdk').iterdir())
+     for patch in lock.get('patches', []):
+         path=ASSETS/patch['file']
+         if sha(path)!=patch['sha256']:raise ValueError('Build patch identity mismatch')
+         run(['patch','-p1','--forward','-i',path],cwd=llama)
+     dep=Path(os.environ['NPU_SYSROOT']).resolve() if os.environ.get('NPU_SYSROOT') else b/'sysroot'
+     dep.mkdir(exist_ok=True)
+-    for f in dependencies:run(['dpkg-deb','-x',f,dep])
+     sysroot=f'--sysroot={dep}'
+     cxx_root=next((dep/'usr/include/c++').iterdir())
+     cxx_target=next(cxx_root.glob('aarch64-redhat-linux'))
+@@ -72,15 +70,6 @@
+     env=dict(os.environ,GIT_CEILING_DIRECTORIES=str(b),SOURCE_DATE_EPOCH=str(lock['source_date_epoch']),LC_ALL='C.UTF-8',
+              CFLAGS=f'{sysroot} -ffile-prefix-map={b}=. -fno-record-command-line',
+              CXXFLAGS=f'{sysroot} {cxx_headers} -ffile-prefix-map={b}=. -fno-record-command-line')
+-    rpc_env=dict(env,CC='aarch64-linux-gnu-gcc',CXX='aarch64-linux-gnu-g++',
+-                 PKG_CONFIG_LIBDIR=str(dep/'usr/lib/aarch64-linux-gnu/pkgconfig'),PKG_CONFIG_SYSROOT_DIR=str(dep),
+-                 BSD_LIBS='-l:libbsd.so.0 -l:libmd.so.0',
+-                 CFLAGS=f'{sysroot} -O2 -ffile-prefix-map={b}=.',
+-                 LDFLAGS=f'{sysroot} -L{dep}/usr/lib/aarch64-linux-gnu -Wl,-rpath-link,{dep}/usr/lib/aarch64-linux-gnu')
+-    run(['bash','./autogen.sh'],cwd=rpc,env=rpc_env)
+-    run(['bash','./configure','--host=aarch64-linux-gnu','--prefix=/usr','--libdir=/usr/lib/aarch64-linux-gnu','--with-config-base-dir=/usr/share/qcom'],cwd=rpc,env=rpc_env)
+-    run(['make','-j'+str(a.jobs)],cwd=rpc,env=rpc_env)
+-    run(['make','install','DESTDIR='+str(b/'fastrpc-install')],cwd=rpc,env=rpc_env)
+     build=b/'llama-build'
+     run(['cmake','-S',llama,'-B',build,'-G','Ninja','-DCMAKE_SYSTEM_NAME=Linux','-DCMAKE_SYSTEM_PROCESSOR=aarch64',
+          '-DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc','-DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++','-DCMAKE_BUILD_TYPE=Release',
+@@ -102,9 +91,8 @@
+         else:shutil.copyfile(src,target);target.chmod(mode)
+     for f in sorted((build/'bin').glob('*.so*')):copy(f,LIB+'/'+f.name)
+     for name in ('npu-hybrid','llama-completion','llama-bench'):copy(build/'bin'/name,LIB+'/'+name,0o755)
+-    for f in (b/'fastrpc-install/usr/lib/aarch64-linux-gnu').glob('libcdsp*.so*'):copy(f,'usr/lib/aarch64-linux-gnu/'+f.name)
+     # Only ARM64 objects are stripped by the ARM64 tools. DSP skel keeps its SWIV/signature section.
+-    for f in [*(stage/LIB).iterdir(), *(stage/'usr/lib/aarch64-linux-gnu').glob('libcdsp*.so*')]:
++    for f in (stage/LIB).iterdir():
+         if not f.is_symlink():run(['aarch64-linux-gnu-strip','--strip-unneeded',f])
+     copy(build/'ggml/src/ggml-hexagon/libggml-htp-v79.so',LIB+'/libggml-htp-v79.so')
+     # The Hexagon ExternalProject has its own compiler flags. Guard all ELF
+@@ -114,7 +102,10 @@
+             raise ValueError('Build path leaked into runtime: '+f.name)
+     for name,rel in [('npu-demo','usr/bin/npu-demo')]:copy(ASSETS/name,rel,0o755)
+     copy(ASSETS/'70-qcom-npu.rules','usr/lib/udev/rules.d/70-qcom-npu.rules')
+-    copy(ASSETS/'npu.yaml','usr/share/qcom/conf.d/90-mainline-npu.yaml')
++    copy(ASSETS/'npu.yaml','usr/share/hexagon-dsp/conf.d/90-mainline-npu.yaml')
++    link=stage/'usr/share/hexagon-dsp/npu-dsp'
++    link.parent.mkdir(parents=True,exist_ok=True)
++    link.symlink_to('/usr/share/qcom/npu-dsp')
+     copy(ASSETS/'prompt.txt','usr/share/qcom-npu/prompt.txt')
+     for rel,body in {'usr/lib/sysusers.d/qcom-npu.conf':'g render - -\n',
+                      'usr/lib/modules-load.d/qcom-npu.conf':'qcom_q6v5_pas\nfastrpc\nsystem_heap\n'}.items():
+@@ -122,10 +113,9 @@
+     docs=stage/'usr/share/doc/qcom-npu-runtime';docs.mkdir(parents=True)
+     shutil.copyfile(ASSETS/'sources.json',docs/'sources.json')
+     shutil.copyfile(llama/'LICENSE',docs/'llama-LICENSE')
+-    shutil.copyfile(rpc/'LICENSE.txt',docs/'fastrpc-LICENSE')
+     shutil.copyfile(ASSETS/'README.md',docs/'README.md')
+     receipt={'source_lock_sha256':sha(ASSETS/'sources.json'),'inputs':lock,'build_tools':{},'packages':{}}
+-    for name in ('aarch64-linux-gnu-gcc','cmake','ninja','autoconf','dpkg-deb'):
++    for name in ('aarch64-linux-gnu-gcc','cmake','ninja','dpkg-deb'):
+         receipt['build_tools'][name]=subprocess.check_output([name,'--version'],text=True).splitlines()[0]
+     (docs/'build.json').write_text(json.dumps({'tools':receipt['build_tools'],'llama_revision':inputs['llama']['revision'],'fastrpc_revision':inputs['fastrpc']['revision']},indent=2)+'\n')
+     def package(root,name,depends,description,postinst=False,architecture="arm64",extra=""):
+@@ -139,8 +129,8 @@
+         deb=b/f'{name}_{VERSION}_{architecture}.deb'
+         run(['dpkg-deb','--root-owner-group','-Zxz','-z1','--build',root,deb],env=env)
+         receipt['packages'][name]={'file':deb.name,'sha256':sha(deb),'bytes':deb.stat().st_size,'files':files}
+-    package(stage,'qcom-npu-runtime','libc6 (>= 2.38), libstdc++6 (>= 13), libgcc-s1, libbsd0, libmd0, libyaml-0-2, python3, systemd, udev, qcom-npu-dsp',
+-            'Source-built FastRPC and llama.cpp Hexagon v79 with a hybrid CPU/NPU demo',True)
++    package(stage,'qcom-npu-runtime','libc6 (>= 2.38), libstdc++6 (>= 13), libgcc-s1, fastrpc, python3, systemd, udev, qcom-npu-dsp',
++            'llama.cpp Hexagon v79 runtime with a hybrid CPU/NPU demo, using the Fedora FastRPC runtime',True)
+     fwlock=json.loads((REPO/'firmware/npu/source.json').read_text())
+     board=b/'board';dst=board/'usr/share/qcom/npu-dsp';dst.mkdir(parents=True)
+     for row in fwlock['files']:

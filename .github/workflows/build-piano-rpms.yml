@@ -520,6 +520,7 @@ jobs:
             --output "$HOME/npu-inputs"
           install -m0644 "$HOME/npu-inputs/"* "$HOME/rpmbuild/SOURCES/"
           install -m0644 qcom-npu/build-npu-fedora-sysroot.patch \
+            qcom-npu/0002-use-fedora-fastrpc.patch \
             "$HOME/rpmbuild/SOURCES/"
 
       - name: Build RPMs
