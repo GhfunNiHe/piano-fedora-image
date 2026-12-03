@@ -1,5 +1,5 @@
 %global debug_package %{nil}
-%global upstream_tag v1.6.6
+%global upstream_tag v1.6.7
 
 Name:           piano-camerad
 Version:        0.1+20261113.2

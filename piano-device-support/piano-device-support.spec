@@ -1,8 +1,8 @@
 %global debug_package %{nil}
-%global upstream_tag v1.6.6
+%global upstream_tag v1.6.7
 
 Name:           piano-device-support
-Version:        1.6.6
+Version:        1.6.7
 Release:        1%{?dist}
 Summary:        Piano platform, touchscreen and user-space device support
 License:        MIT AND BSD-3-Clause AND BSD-2-Clause-Patent AND GPL-2.0-only AND Apache-2.0
@@ -37,7 +37,7 @@ Requires:       pipewire-utils
 Requires:       tuned-ppd
 Requires:       kmod pam polkit systemd systemd-udev util-linux coreutils iproute
 Requires:       alsa-ucm dracut dtc gawk openssl
-Requires:       firmware-xiaomi-piano >= 0.7+os3.0.303.0
+Requires:       firmware-xiaomi-piano >= 0.9+os3.0.303.0
 Recommends:     openssh-server
 Obsoletes:      xiaomi-mipps-auth < 1.1.1-5
 
@@ -100,6 +100,16 @@ rm -f %{buildroot}%{_prefix}/sbin/piano-boot-update
 rm -f %{buildroot}%{_unitdir}/piano-slot-success.service
 rm -f %{buildroot}%{_unitdir}/piano-emergency-android.service
 rm -f %{buildroot}%{_datadir}/applications/piano-switch-to-android.desktop
+# The Ubuntu shell mode only exists to enable the input-method extension.
+rm -f %{buildroot}%{_datadir}/ubuntu/gnome-shell/modes/ubuntu.json
+# The GNOME shell charge indicator, its schemas and the charge-idle session
+# service are desktop support, not device support.
+rm -f %{buildroot}%{_prefix}/lib/systemd/user/org.gnome.SettingsDaemon.Power.target.d/50-tablet-charge-idle.conf
+rm -f %{buildroot}%{_prefix}/lib/systemd/user/tablet-charge-idle.service
+rm -f %{buildroot}%{_prefix}/libexec/tablet-charge-idle
+rm -f %{buildroot}%{_datadir}/glib-2.0/schemas/95_tablet-charge.gschema.override
+rm -f %{buildroot}%{_datadir}/glib-2.0/schemas/org.gnome.shell.extensions.tablet-charge.gschema.xml
+rm -rf %{buildroot}%{_datadir}/gnome-shell/extensions/charge-indicator@tablet-linux
 rm -f %{buildroot}%{_datadir}/polkit-1/actions/io.github.piano.switch.policy
 rm -f %{buildroot}%{_datadir}/gdm/dconf/50-piano-device-settings
 rmdir %{buildroot}%{_datadir}/gdm/dconf 2>/dev/null || :
@@ -183,21 +193,14 @@ sed -i \
 %{_prefix}/lib/systemd/network/*.network
 %{_prefix}/lib/systemd/sleep.conf.d
 %{_prefix}/lib/systemd/system-sleep/tablet-charge-sample
-%{_prefix}/lib/systemd/user/tablet-charge-idle.service
-%{_prefix}/lib/systemd/user/org.gnome.SettingsDaemon.Power.target.d/50-tablet-charge-idle.conf
 %{_userunitdir}/piano-speaker-rotation.service
 %{_prefix}/libexec/tablet-charge-behaviour
 %{_prefix}/libexec/tablet-charge-display
-%{_prefix}/libexec/tablet-charge-idle
 %{_prefix}/libexec/tablet-charge-sample
 %{_udevrulesdir}/*.rules
 %{_sysusersdir}/piano-gunyah.conf
 %{_sysusersdir}/piano-pen.conf
-%{_datadir}/glib-2.0/schemas/95_tablet-charge.gschema.override
-%{_datadir}/glib-2.0/schemas/org.gnome.shell.extensions.tablet-charge.gschema.xml
-%{_datadir}/gnome-shell/extensions/charge-indicator@tablet-linux
 %{_datadir}/tablet-charge/device
-%{_datadir}/ubuntu/gnome-shell/modes/ubuntu.json
 %{_datadir}/piano/pen
 %{_datadir}/piano/thp
 %{_datadir}/polkit-1/actions/io.github.piano.devmode.policy
@@ -205,7 +208,7 @@ sed -i \
 %{_datadir}/polkit-1/actions/org.tablet.charge-behaviour.policy
 
 %post
-%systemd_post piano-debug-timeout.service piano-pen-radio.service tablet-charge-events.service tablet-charge-sample.timer
+%systemd_post piano-debug-timeout.service piano-pen-radio.service piano-wlan-region.service tablet-charge-events.service tablet-charge-sample.timer
 %systemd_user_post piano-speaker-rotation.service
 if command -v systemctl >/dev/null 2>&1; then
     systemctl --global enable piano-speaker-rotation.service >/dev/null 2>&1 || :
@@ -213,6 +216,7 @@ if command -v systemctl >/dev/null 2>&1; then
     # Releases before 1.6.1-8 started the staged piano-touch reader instead.
     systemctl disable --now piano-touch.service >/dev/null 2>&1 || :
     systemctl enable --now tablet-charge-events.service tablet-charge-sample.timer >/dev/null 2>&1 || :
+    systemctl enable piano-wlan-region.service >/dev/null 2>&1 || :
 fi
 rm -f /etc/systemd/system/multi-user.target.wants/piano-debug.service
 if command -v udevadm >/dev/null 2>&1; then
@@ -227,7 +231,7 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %preun
-%systemd_preun tablet-charge-events.service tablet-charge-sample.timer
+%systemd_preun piano-wlan-region.service tablet-charge-events.service tablet-charge-sample.timer
 %systemd_user_preun piano-speaker-rotation.service
 if [ "$1" -eq 0 ] && command -v systemctl >/dev/null 2>&1; then
     systemctl --global disable piano-speaker-rotation.service >/dev/null 2>&1 || :
@@ -239,6 +243,12 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %changelog
+* Fri Dec 04 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-1
+- Follow the v1.6.7 device payload
+- Select the international WLAN board file at boot on international units
+- Keep the input-method additions out of the Fedora package
+- Drop the GNOME-only charge indicator, charge-idle service and schemas
+
 * Wed Dec 02 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.6-1
 - Follow the v1.6.6 device payload
 - Declare the tablet's actual USB current draw in developer mode

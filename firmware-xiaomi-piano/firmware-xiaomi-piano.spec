@@ -1,11 +1,11 @@
 %global debug_package %{nil}
 %global __strip /bin/true
 %global _firmwaredir %{_prefix}/lib/firmware
-%global upstream_tag v1.6.6
+%global upstream_tag v1.6.7
 %global audioreach_commit 2af1f1ebb8d4fd03b5f53891467ddde2e208a8a0
 
 Name:           firmware-xiaomi-piano
-Version:        0.8+os3.0.303.0
+Version:        0.9+os3.0.303.0
 Release:        1%{?dist}
 Summary:        Firmware for Xiaomi Pad 8 Pro (piano)
 License:        LicenseRef-Proprietary-Firmware AND BSD-3-Clause
@@ -82,6 +82,7 @@ install -Dm644 Xiaomi-Pad-8-Pro-tplg.bin \
 %license LICENSES/LicenseRef-Proprietary-Firmware.txt LICENSES/audioreach-BSD-3-Clause.txt
 %doc %{_datadir}/doc/%{name}/inputs.json
 %{_firmwaredir}/ath12k
+%{_firmwaredir}/piano-region-gl
 %{_firmwaredir}/foursemi
 %{_firmwaredir}/nanosic
 %{_firmwaredir}/novatek
@@ -89,6 +90,10 @@ install -Dm644 Xiaomi-Pad-8-Pro-tplg.bin \
 %{_firmwaredir}/qcom
 
 %changelog
+* Fri Dec 04 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.9+os3.0.303.0-1
+- Follow the v1.6.7 firmware payload
+- Ship the international WCN7860 board file
+
 * Sun Nov 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.8+os3.0.303.0-1
 - Follow the v1.6.5 firmware payload
 - Ship the refreshed WCN7860 blobs and the board Bluetooth ROM/NVM set

@@ -1,9 +1,9 @@
 %global debug_package %{nil}
-%global upstream_tag v1.6.6
+%global upstream_tag v1.6.7
 
 Name:           piano-switch-boot
 Version:        1.5.0
-Release:        5%{?dist}
+Release:        6%{?dist}
 Summary:        Piano upstream boot image sets and system switch
 License:        MIT AND GPL-2.0-only
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -95,6 +95,9 @@ install -Dm644 NOTICE \
 %systemd_postun_with_restart piano-slot-success.service piano-emergency-android.service
 
 %changelog
+* Fri Dec 04 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.5.0-6
+- Carry the v1.6.7 persistent boot builder with a gzip-compressed RAM kernel
+
 * Tue Dec 01 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.5.0-5
 - Rebuild the persistent initramfs without Fedora's piano dracut module
 - Require dracut at runtime

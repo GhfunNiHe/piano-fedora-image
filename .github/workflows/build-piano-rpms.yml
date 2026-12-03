@@ -18,8 +18,8 @@ permissions:
 
 env:
   APT_REPO_URL: https://github.com/yzddmr6/xiaomipad-8pro-mainline/releases/download/apt
-  APT_INRELEASE_SHA256: f557f9ec18366a32ad163ba2fd21dcede23dd3f54887cb386f22c302f77f2a24
-  APT_PACKAGES_SHA256: 00f65f16d867ca5ff94d40adfb3971bddb0af4026df8cec53a270b76fee5e873
+  APT_INRELEASE_SHA256: 4c0bf2d5c708c48edf0603e996b3da3ba2b4aa024b6e9d49963b3424802ed85f
+  APT_PACKAGES_SHA256: aac6c1c57b752d2611d7be0ad0f08a8c1c8cd87bec8c711f3a3f5385554744dd
   APT_KEYRING_URL: https://raw.githubusercontent.com/yzddmr6/xiaomipad-8pro-mainline/aa4095a02c8455dfabc3dc42a8bacdb11bacab6b/packaging/piano-archive-keyring/usr/share/keyrings/piano-archive-keyring.gpg
   APT_KEYRING_SHA256: d93e9b82ac560fb4ae7d64286e1f5ca70da754f0e5cab275398a34aba683e4b9
   GUNYAHVM_SOURCE_URL: https://github.com/yzddmr6/GunyahVM/releases/download/v1.8.0/gunyahvm-1.8.0-source.tar.zst
@@ -44,8 +44,8 @@ env:
   AOSP_UNPACK_BOOTIMG_SHA256: 06b54dd9a07c5281778e29e234e76f6e3faee8bf0c904a5ef88fdee30eeed12e
   AUDIOREACH_SOURCE_URL: https://codeload.github.com/linux-msm/audioreach-topology/tar.gz/2af1f1ebb8d4fd03b5f53891467ddde2e208a8a0
   AUDIOREACH_SOURCE_SHA256: 20d75711af46e1d3354e912fdcb1193888d4201d133cac96cd3c11bc3863730f
-  UPSTREAM_TAG: v1.6.6
-  UPSTREAM_COMMIT: 85ea1bd88377add012a925b83a95551af27476dd
+  UPSTREAM_TAG: v1.6.7
+  UPSTREAM_COMMIT: 8eb77f92db53d23fa167d561a4bda751da9ff304
 
 jobs:
   build:

@@ -1,5 +1,5 @@
 %global debug_package %{nil}
-%global upstream_tag v1.6.6
+%global upstream_tag v1.6.7
 
 Name:           piano-switch-slot
 Version:        1.5.0
