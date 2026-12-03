@@ -1,12 +1,14 @@
+diff --git a/packaging/piano-device-support/usr/lib/dracut/modules.d/99piano/module-setup.sh b/packaging/piano-device-support/usr/lib/dracut/modules.d/99piano/module-setup.sh
+index 1755d6c..8e4717f 100644
 --- a/packaging/piano-device-support/usr/lib/dracut/modules.d/99piano/module-setup.sh
 +++ b/packaging/piano-device-support/usr/lib/dracut/modules.d/99piano/module-setup.sh
-@@ -6,9 +6,6 @@
+@@ -6,9 +6,6 @@ installkernel() { instmods nvmem_qcom-spmi-sdam nvmem-reboot-mode; }
  install() {
      inst_multiple /bin/sh mount mkdir tr grep od awk readlink sleep sync modprobe systemctl
      inst_simple /usr/libexec/piano/piano-physical-platform
 -    # PID1 caches virtualization before ordinary dracut hooks run.
 -    rm -f "$initdir/init"
 -    inst_simple "$moddir/init" /init
-     # Fedora ships BusyBox as a dynamic binary, so resolve its libraries too
-     # and keep the path the debug helpers use.
+     # Fedora ships BusyBox as a dynamic binary, so resolve its libraries too.
      inst_binary /usr/bin/busybox
+     inst_simple /usr/libexec/piano/usb-diag

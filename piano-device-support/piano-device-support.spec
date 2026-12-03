@@ -75,9 +75,6 @@ install -Dm644 device/bluetooth/p81c-radio.json \
 install -Dm755 initramfs/usb-diag %{buildroot}%{_libexecdir}/piano/usb-diag
 install -Dm755 device/piano-thp/build/piano-thp-live \
     %{buildroot}%{_libexecdir}/piano/piano-thp-live
-# The debug helpers and the dracut module call this path; Fedora's BusyBox is a
-# distribution package, so link it instead of shipping a static copy.
-ln -s ../../bin/busybox %{buildroot}%{_libexecdir}/piano/busybox
 
 # Upstream derives this file from initramfs/network.json at package time.
 python3 -c 'import json, sys; data = json.load(open("initramfs/network.json")); open(sys.argv[1], "w").write("".join(f"PIANO_{key.upper()}={value}\n" for key, value in data.items()))' \
