@@ -7,6 +7,8 @@ on:
       - "piano-*/**"
       - "gunyahvm-*/**"
       - "xiaomi-piano-firmware/**"
+      - "iio-sensor-proxy-ssc/**"
+      - "libssc/**"
       - "gunyahvm/**"
       - "casilda/**"
       - "qualcomm-iris-vaapi/**"
@@ -44,6 +46,10 @@ env:
   AOSP_UNPACK_BOOTIMG_SHA256: 06b54dd9a07c5281778e29e234e76f6e3faee8bf0c904a5ef88fdee30eeed12e
   AUDIOREACH_SOURCE_URL: https://codeload.github.com/linux-msm/audioreach-topology/tar.gz/2af1f1ebb8d4fd03b5f53891467ddde2e208a8a0
   AUDIOREACH_SOURCE_SHA256: 20d75711af46e1d3354e912fdcb1193888d4201d133cac96cd3c11bc3863730f
+  IIO_SENSOR_PROXY_SOURCE_URL: https://gitlab.freedesktop.org/hadess/iio-sensor-proxy/-/archive/0085ddf8ecb173a1c5fcf2344aa40e561125354f/iio-sensor-proxy-0085ddf8ecb173a1c5fcf2344aa40e561125354f.tar.gz
+  IIO_SENSOR_PROXY_SOURCE_SHA256: 800682aa591fc672e959d2f3a43d1f4f7160a4c1cdabffd0ebff2bb8f3bb29be
+  LIBSSC_SOURCE_URL: https://codeberg.org/DylanVanAssche/libssc/archive/54dd13e36d65c21263cf5b0f4a70c230a77b26bc.tar.gz
+  LIBSSC_SOURCE_SHA256: ff723a4aa39f692e3a53d6dbf64d5b7831c6a6839eb98a9dfb2acd5de2030357
   UPSTREAM_TAG: v1.6.7
   UPSTREAM_COMMIT: 8eb77f92db53d23fa167d561a4bda751da9ff304
 
@@ -195,6 +201,20 @@ jobs:
           install -m0644 "$crosvm_work/minijail-7845d899.tar.gz" \
             "$HOME/rpmbuild/SOURCES/"
 
+      - name: Stage sensor upstream sources
+        run: |
+          set -euxo pipefail
+          curl --fail --location --retry 3 \
+            --output "$HOME/rpmbuild/SOURCES/iio-sensor-proxy-0085ddf8ecb173a1c5fcf2344aa40e561125354f.tar.gz" \
+            "$IIO_SENSOR_PROXY_SOURCE_URL"
+          echo "$IIO_SENSOR_PROXY_SOURCE_SHA256  $HOME/rpmbuild/SOURCES/iio-sensor-proxy-0085ddf8ecb173a1c5fcf2344aa40e561125354f.tar.gz" |
+            sha256sum -c -
+          curl --fail --location --retry 3 \
+            --output "$HOME/rpmbuild/SOURCES/libssc-0.4.4.tar.gz" \
+            "$LIBSSC_SOURCE_URL"
+          echo "$LIBSSC_SOURCE_SHA256  $HOME/rpmbuild/SOURCES/libssc-0.4.4.tar.gz" |
+            sha256sum -c -
+
       - name: Download and stage Debian RPM sources
         run: |
           set -euxo pipefail
@@ -314,6 +334,10 @@ jobs:
             "$HOME/rpmbuild/SOURCES/0001-forward-touch-to-wayland-clients.patch"
           install -m0644 casilda/0002-initialize-and-propagate-output-scale.patch \
             "$HOME/rpmbuild/SOURCES/0002-initialize-and-propagate-output-scale.patch"
+          install -m0644 libssc/patches/*.patch \
+            "$HOME/rpmbuild/SOURCES/"
+          install -m0644 iio-sensor-proxy-ssc/patches/*.patch \
+            "$HOME/rpmbuild/SOURCES/"
           install -m0644 piano-sensors/patches/*.patch \
             "$HOME/rpmbuild/SOURCES/"
           install -m0644 piano-camerad/*.patch \
@@ -343,12 +367,24 @@ jobs:
               { echo "$spec does not pin %global upstream_tag $UPSTREAM_TAG"; exit 1; }
           done
 
+      - name: Build and install libssc for the sensor proxy
+        run: |
+          set -euxo pipefail
+          dnf builddep -y libssc/libssc.spec
+          TMPDIR="$HOME/rpmbuild/tmp" rpmbuild -ba --nodebuginfo \
+            --define "_topdir $HOME/rpmbuild" libssc/libssc.spec
+          dnf install -y \
+            "$HOME"/rpmbuild/RPMS/aarch64/libssc-0.4.4-*.aarch64.rpm \
+            "$HOME"/rpmbuild/RPMS/aarch64/libssc-devel-0.4.4-*.aarch64.rpm
+
       - name: Install RPM build dependencies
         run: |
           set -euxo pipefail
           for spec in \
             xiaomi-piano-firmware/xiaomi-piano-firmware.spec \
             qualcomm-iris-vaapi/qualcomm-iris-vaapi.spec \
+            libssc/libssc.spec \
+            iio-sensor-proxy-ssc/iio-sensor-proxy-ssc.spec \
             piano-sensors/piano-sensors.spec \
             piano-camerad/piano-camerad.spec \
             piano-device-support/piano-device-support.spec \
@@ -369,6 +405,8 @@ jobs:
           for spec in \
             xiaomi-piano-firmware/xiaomi-piano-firmware.spec \
             qualcomm-iris-vaapi/qualcomm-iris-vaapi.spec \
+            libssc/libssc.spec \
+            iio-sensor-proxy-ssc/iio-sensor-proxy-ssc.spec \
             piano-sensors/piano-sensors.spec \
             piano-camerad/piano-camerad.spec \
             piano-device-support/piano-device-support.spec \
