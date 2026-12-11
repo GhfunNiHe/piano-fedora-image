@@ -6,7 +6,7 @@ on:
     paths:
       - "piano-*/**"
       - "gunyahvm-*/**"
-      - "firmware-xiaomi-piano/**"
+      - "xiaomi-piano-firmware/**"
       - "gunyahvm/**"
       - "casilda/**"
       - "qualcomm-iris-vaapi/**"
@@ -347,7 +347,7 @@ jobs:
         run: |
           set -euxo pipefail
           for spec in \
-            firmware-xiaomi-piano/firmware-xiaomi-piano.spec \
+            xiaomi-piano-firmware/xiaomi-piano-firmware.spec \
             qualcomm-iris-vaapi/qualcomm-iris-vaapi.spec \
             piano-sensors/piano-sensors.spec \
             piano-camerad/piano-camerad.spec \
@@ -367,7 +367,7 @@ jobs:
         run: |
           set -euxo pipefail
           for spec in \
-            firmware-xiaomi-piano/firmware-xiaomi-piano.spec \
+            xiaomi-piano-firmware/xiaomi-piano-firmware.spec \
             qualcomm-iris-vaapi/qualcomm-iris-vaapi.spec \
             piano-sensors/piano-sensors.spec \
             piano-camerad/piano-camerad.spec \
