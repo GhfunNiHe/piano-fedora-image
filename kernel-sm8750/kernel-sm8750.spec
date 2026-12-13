@@ -12,7 +12,7 @@
 
 Name:           kernel-sm8750
 Version:        %{KERNEL_RPM_VER}
-Release:        12.piano%{?dist}
+Release:        13.piano%{?dist}
 Summary:        Mainline Linux kernel for Xiaomi Pad 8 Pro (SM8750)
 License:        ((GPL-2.0-only WITH Linux-syscall-note) OR CDDL-1.0) AND ((GPL-2.0-only WITH Linux-syscall-note) OR Linux-OpenIB) AND 0BSD AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSD-3-Clause-Clear AND CC0-1.0 AND GFDL-1.1-no-invariants-or-later AND GPL-1.0-or-later AND (GPL-1.0-or-later WITH Linux-syscall-note) AND GPL-2.0-only AND (GPL-2.0-only OR CDDL-1.0) AND (GPL-2.0-only OR GFDL-1.2-no-invariants-only) AND (GPL-2.0-only OR GFDL-1.2-no-invariants-or-later) AND (GPL-2.0-only WITH Linux-syscall-note) AND GPL-2.0-or-later AND (GPL-2.0-or-later OR CC-BY-4.0) AND (GPL-2.0-or-later WITH GCC-exception-2.0) AND (GPL-2.0-or-later WITH Linux-syscall-note) AND ISC AND LGPL-2.0-or-later AND (LGPL-2.0-or-later WITH Linux-syscall-note) AND LGPL-2.1-only AND (LGPL-2.1-only WITH Linux-syscall-note) AND LGPL-2.1-or-later AND (LGPL-2.1-or-later WITH Linux-syscall-note) AND (Linux-OpenIB OR GPL-2.0-only) AND (Linux-OpenIB OR GPL-2.0-only OR BSD-2-Clause) AND Linux-man-pages-copyleft AND MIT AND (MPL-1.1 OR GPL-2.0-only) AND (X11 OR GPL-2.0-only) AND (X11 OR GPL-2.0-or-later) AND Zlib AND (copyleft-next-0.3.1 OR GPL-2.0-or-later)
 URL:            %{kernel_url}
@@ -29,6 +29,7 @@ Source6:        prepare-boot-dtb.py
 Source7:        https://github.com/v4l2loopback/v4l2loopback/archive/v0.15.4.tar.gz#/v4l2loopback-0.15.4.tar.gz
 Patch0001:      0001-xiaomi-mca-retry-mipps-in-dfp.patch
 Patch0002:      0002-asoc-reset-runtime-component-count.patch
+Patch0003:      0003-preempt-notifiers-configurable.patch
 
 BuildRequires:  bc bison clang ccache diffutils elfutils-devel findutils flex
 BuildRequires:  gcc hostname kmod lld llvm make openssl-devel perl-interpreter
@@ -48,9 +49,22 @@ Requires:       dracut kmod qbootctl
 The Linux 7.4.0-rc2 SM8750 piano kernel from the v1.6.7 source commit. It
 starts from the config in the compiled upstream kernel package and applies
 the requested ThinLTO, built-in NTSYNC, built-in F2FS and multipath routing
-settings. The package assembles the piano boot DTB from the freshly
+settings. It also enables PREEMPT_NOTIFIERS (via 0003) for out-of-tree
+modules. The package assembles the piano boot DTB from the freshly
 built desktop DTB and the stock Android base DTB/DTBO in stock/, then
 installs it with the v4l2loopback module.
+
+%package devel
+Summary: Development package for building modules to match the %{KERNEL_RELEASE} kernel
+Provides: kernel-devel-uname-r = %{KERNEL_RPM_VER}-%{release}.%{_target_cpu}
+Provides: installonlypkg(kernel)
+AutoReqProv: no
+Requires: findutils make gcc bison flex perl-interpreter openssl-devel elfutils-libelf-devel
+
+%description devel
+Kernel headers and build infrastructure sufficient to build out-of-tree
+modules against the %{KERNEL_RELEASE} kernel. Needed by DKMS and by modules
+such as v4l2loopback and Rosemary's TPIDRRO_EL0 shim.
 
 %prep
 %autosetup -p1 -n linux-sm8750-%{KERNEL_COMMIT}
@@ -111,6 +125,31 @@ depmod -b %{buildroot} "$release"
 mkdir -p %{buildroot}%{_prefix}
 mv %{buildroot}/lib %{buildroot}%{_prefix}/lib
 
+# Assemble the kernel-devel build tree used to compile out-of-tree modules.
+# Mirrors Fedora's kernel-devel layout: headers, Makefiles, Kconfigs, the
+# generated scripts and Module.symvers, with intermediate build products
+# pruned. /lib/modules/$release/build then points at it with an absolute
+# link, which resolves under the merged-/usr layout.
+devel=%{buildroot}%{_usrsrc}/kernels/$release
+mkdir -p "$devel"
+cp --parents $(find . -type f \( -name 'Makefile*' -o -name 'Kconfig*' \)) "$devel"
+cp Module.symvers System.map .config "$devel/"
+cp -a scripts "$devel/"
+rm -rf "$devel/scripts/tracing"
+rm -f "$devel/scripts/spdxcheck.py"
+find "$devel/scripts" \( -iname '*.o' -o -iname '*.cmd' \) -delete
+cp -a include "$devel/"
+cp -a --parents arch/arm64/include "$devel/"
+cp -a --parents arch/arm64/kernel/module.lds "$devel/" 2>/dev/null || :
+for d in tools/include tools/build tools/lib tools/objtool tools/scripts tools/bpf; do
+    [ -d "$d" ] && cp -a --parents "$d" "$devel/"
+done
+find "$devel/tools" \( -iname '*.o' -o -iname '*.cmd' \) -delete 2>/dev/null || :
+find "$devel" -name '.*.cmd' -delete
+find "$devel" -name '*.mod.c' -delete
+ln -sfn %{_usrsrc}/kernels/$release %{buildroot}/usr/lib/modules/$release/build
+ln -sfn build %{buildroot}/usr/lib/modules/$release/source
+
 install -Dm644 arch/arm64/boot/Image \
     %{buildroot}/boot/Image-$release
 install -Dm644 arch/arm64/boot/Image \
@@ -133,8 +172,15 @@ done
 /boot/vmlinuz-%{KERNEL_RELEASE}
 /boot/System.map-%{KERNEL_RELEASE}
 /boot/config-%{KERNEL_RELEASE}
+%exclude /usr/lib/modules/%{KERNEL_RELEASE}/build
+%exclude /usr/lib/modules/%{KERNEL_RELEASE}/source
 /usr/lib/modules/%{KERNEL_RELEASE}
 /usr/lib/linux-image-%{KERNEL_RELEASE}
+
+%files devel
+%{_usrsrc}/kernels/%{KERNEL_RELEASE}
+/usr/lib/modules/%{KERNEL_RELEASE}/build
+/usr/lib/modules/%{KERNEL_RELEASE}/source
 
 %posttrans
 release=%{KERNEL_RELEASE}
@@ -155,6 +201,10 @@ if [ "$1" -eq 0 ] && [ -d /run/systemd/system ] &&
 fi
 
 %changelog
+* Sun Dec 13 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 7.4.0~rc2-13.piano
+- Enable PREEMPT_NOTIFIERS for out-of-tree modules without KVM
+- Add a kernel-devel subpackage with headers for building external modules
+
 * Fri Dec 04 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 7.4.0~rc2-12.piano
 - Follow the v1.6.7 kernel commit from the linux-sm8750 main branch
 - Refresh the base config from the published piano113 linux-image package
