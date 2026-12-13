@@ -37,7 +37,7 @@ jobs:
           set -euxo pipefail
           dnf install -y \
             ccache dnf-plugins-core rpm-build rpmdevtools spectool systemd-rpm-macros
-          rpmdev-setuptree
+          rpmdev-setuptree zstd libzstd
           mkdir -p "$HOME/rpmbuild/tmp"
 
       - name: Restore ccache
