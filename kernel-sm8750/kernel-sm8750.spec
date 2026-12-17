@@ -8,6 +8,7 @@
 %global KERNEL_SHORT e8702034
 %global KERNEL_RELEASE %{KERNEL_VER}-sm8750-g%{KERNEL_SHORT}
 %global KERNEL_LOCALVERSION -sm8750-g%{KERNEL_SHORT}
+%global ROSEMARY_COMMIT 53304e6772e63f28b171d5f0d2b52afa9ef762c3
 %global PIANO_KCFLAGS -O3 -march=armv8.7-a -mtune=oryon-1 -mno-outline-atomics
 
 Name:           kernel-sm8750
@@ -27,8 +28,8 @@ Source4:        stock-overlay.dtbo
 Source5:        ufdt_apply_overlay
 Source6:        prepare-boot-dtb.py
 Source7:        https://github.com/v4l2loopback/v4l2loopback/archive/v0.15.4.tar.gz#/v4l2loopback-0.15.4.tar.gz
-# Rosemary TPIDRRO_EL0 shim; pinned to a commit, only kernel/linux is used.
-Source8:        https://codeload.github.com/microlift/rosemary/tar.gz/53304e6772e63f28b171d5f0d2b52afa9ef762c3#/rosemary-53304e6.tar.gz
+# Rosemary TPIDRRO_EL0 shim, pinned to a commit.
+Source8:        https://codeload.github.com/microlift/rosemary/tar.gz/%{ROSEMARY_COMMIT}#/rosemary-53304e6.tar.gz
 Patch0001:      0001-xiaomi-mca-retry-mipps-in-dfp.patch
 Patch0002:      0002-asoc-reset-runtime-component-count.patch
 Patch0003:      0003-preempt-notifiers-configurable.patch
@@ -77,13 +78,9 @@ install -m0644 %{SOURCE3} stock-base.dtb
 install -m0644 %{SOURCE4} stock-overlay.dtbo
 install -m0755 %{SOURCE5} ufdt_apply_overlay
 install -m0644 %{SOURCE6} prepare-boot-dtb.py
-# Rosemary TPIDRRO_EL0 shim: extract only kernel/linux from the pinned
-# archive, stripping rosemary-<commit>/kernel/linux/ so the three module
-# sources land directly in rosemary-kmod/.
-mkdir -p rosemary-kmod
-tar -xzf %{SOURCE8} -C rosemary-kmod --strip-components=2 \
-    --wildcards '*/kernel/linux/Makefile' '*/kernel/linux/rosemary.c' \
-    '*/kernel/linux/rosemary.h'
+# Rosemary TPIDRRO_EL0 shim: unpack the pinned archive next to the kernel
+# tree; the module sources are in rosemary-<commit>/kernel/linux.
+tar -xzf %{SOURCE8}
 printf '%s  stock-base.dtb\n%s  stock-overlay.dtbo\n%s  ufdt_apply_overlay\n' \
     5f0f7f8a62b6d4a4129ba9e1a361337ebf3a68760c495071251e8e0603d783b9 \
     2bc5b424710c4d426ca5478aa060942faf4023cf64052004a41a71b5b7f3bc69 \
@@ -122,7 +119,8 @@ KERNEL_DIR="$PWD" KERNELRELEASE="%{KERNEL_RELEASE}" \
 
 # Build the Rosemary TPIDRRO_EL0 shim against the kernel tree just built,
 # with the same LLVM toolchain and localversion so its vermagic matches.
-make -C rosemary-kmod KDIR="$PWD" ARCH=arm64 CC="ccache clang" LLVM=1
+make -C rosemary-%{ROSEMARY_COMMIT}/kernel/linux KDIR="$PWD" ARCH=arm64 \
+    CC="ccache clang" LLVM=1
 
 %install
 release=%{KERNEL_RELEASE}
@@ -134,7 +132,7 @@ rm -rf %{buildroot}/lib/modules/$release/build \
        %{buildroot}/lib/modules/$release/source
 install -Dm644 v4l2loopback-0.15.4/v4l2loopback.ko \
     %{buildroot}/lib/modules/$release/extra/v4l2loopback.ko
-install -Dm644 rosemary-kmod/rosemary.ko \
+install -Dm644 rosemary-%{ROSEMARY_COMMIT}/kernel/linux/rosemary.ko \
     %{buildroot}/lib/modules/$release/extra/rosemary.ko
 depmod -b %{buildroot} "$release"
 
