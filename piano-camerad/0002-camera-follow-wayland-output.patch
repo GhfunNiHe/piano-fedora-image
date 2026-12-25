@@ -280,7 +280,7 @@
 +{
 +	unsigned int w = c->cfg->out_w, h = c->cfg->out_h;
 +	unsigned int turn = c->cfg->front ?
-+				     (rotation.transform + 2) % 4 :
++				     (4 - rotation.transform) % 4 :
 +				     (4 - rotation.transform) % 4;
 +
 +	if (!turn && !portrait && c->bpl == w)
