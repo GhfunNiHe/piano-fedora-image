@@ -9,7 +9,7 @@ Summary:        IIO accelerometer sensor to input device proxy with SSC support
 License:        GPL-3.0-or-later
 URL:            https://gitlab.freedesktop.org/hadess/iio-sensor-proxy
 ExclusiveArch:  aarch64
-Source0:        %{url}/-/archive/%{commit}/iio-sensor-proxy-%{commit}.tar.bz2#/iio-sensor-proxy-%{commit}.tar.bz2
+Source0:        %{url}/-/archive/%{commit}/iio-sensor-proxy-%{commit}.tar.gz#/iio-sensor-proxy-%{commit}.tar.gz
 Source1:        piano-source-%{upstream_tag}.tar.gz
 Patch0001:      0001-WIP-iio-sensor-proxy.c-Do-not-exit-based-on-sensor-e.patch
 Patch0002:      0003-iio-sensor-proxy-start-preclaimed-coldplug-sensor.patch
@@ -45,7 +45,7 @@ layout, with SSC support linked to the separate libssc package. The piano
 systemd drop-in makes it wait for piano-hexagonrpcd-sns.service.
 
 %prep
-%autosetup -c -p1 -n iio-sensor-proxy-%{commit}
+%autosetup -c -p1 -n iio-sensor-proxy-3.9
 tar -xzf %{SOURCE1}
 
 %build
