@@ -268,7 +268,7 @@
  }
  
  /* ------------------------------------------------------------------ */
-@@ -614,6 +713,23 @@
+@@ -614,6 +713,24 @@
  		 (int)lround(c->rgain * WB_UNITY));
  	ctrl_set(c->vfe_fd, V4L2_CID_BLUE_BALANCE,
  		 (int)lround(c->bgain * WB_UNITY));
@@ -279,7 +279,8 @@
 +				     const uint8_t *uv, bool portrait)
 +{
 +	unsigned int w = c->cfg->out_w, h = c->cfg->out_h;
-+	unsigned int turn = c->cfg->front ? rotation.transform :
++	unsigned int turn = c->cfg->front ?
++				     (rotation.transform + 2) % 4 :
 +				     (4 - rotation.transform) % 4;
 +
 +	if (!turn && !portrait && c->bpl == w)

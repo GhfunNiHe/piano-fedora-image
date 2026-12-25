@@ -3,7 +3,7 @@
 
 Name:           piano-camerad
 Version:        0.1+20261113.2
-Release:        6%{?dist}
+Release:        7%{?dist}
 Summary:        Piano camera capture daemon and WirePlumber integration
 License:        MIT
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -82,6 +82,9 @@ install -Dm644 device/camera/source.json \
 %systemd_postun_with_restart piano-camerad.service
 
 %changelog
+* Fri Dec 25 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.1+20261113.2-7
+- Correct the front camera's 180-degree portrait baseline for Wayland rotation
+
 * Fri Dec 25 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.1+20261113.2-6
 - Match camera pixel rotation to Wayland's counter-clockwise output transform
 
