@@ -1,0 +1,15 @@
+--- a/device/camera/50-piano-camera.conf
++++ b/device/camera/50-piano-camera.conf
+@@ -11,4 +11,12 @@
+     matches = [ { device.product.name = "Qualcomm Camera Subsystem" } ]
+     actions = { update-props = { device.disabled = true } }
+   }
++  # The same idle loopback node can change dimensions on a quarter turn.
++  {
++    matches = [
++      { node.nick = "Rear Camera" api.v4l2.path = "/dev/video40" }
++      { node.nick = "Front Camera" api.v4l2.path = "/dev/video41" }
++    ]
++    actions = { update-props = { node.cache-params = false } }
++  }
+ ]

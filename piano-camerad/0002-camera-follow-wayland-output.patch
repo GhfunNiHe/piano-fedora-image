@@ -1,0 +1,490 @@
+--- /dev/null
++++ b/device/camera/rotate-frame.h
+@@ -0,0 +1,62 @@
++/* SPDX-License-Identifier: MIT */
++#ifndef PIANO_ROTATE_FRAME_H
++#define PIANO_ROTATE_FRAME_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++#include <libyuv/planar_functions.h>
++#include <libyuv/rotate.h>
++#include <libyuv/scale.h>
++
++/* The ISP delivers landscape NV12 with a shared Y/UV stride. Reserve two
++ * bytes per input pixel in scratch for scaled NV12 and split chroma.
++ */
++static int rotate_frame(const uint8_t *y, const uint8_t *uv, int stride,
++                        int width, int height, unsigned int turn, bool portrait,
++                        uint8_t *dest, uint8_t *scratch)
++{
++	const int pitch = portrait ? height : width;
++	const size_t pixels = (size_t)width * height;
++	uint8_t *dest_uv = dest + pixels;
++
++	/* A reader can hold the previous frame size across a quarter turn.
++	 * Fit the long edge, keeping the black borders aligned to UV pairs.
++	 */
++	if (portrait != (turn & 1)) {
++		int scaled_w = height;
++		int scaled_h = ((int64_t)height * height / width) & ~1;
++		int border = ((width - scaled_h) / 2) & ~1;
++		uint8_t *scaled_uv = scratch + (size_t)scaled_w * scaled_h;
++
++		memset(dest, 0, pixels);
++		memset(dest_uv, 128, pixels / 2);
++		dest += portrait ? border * pitch : border;
++		dest_uv += portrait ? border / 2 * pitch : border;
++		if (NV12Scale(y, stride, uv, stride, width, height,
++		              scratch, scaled_w, scaled_uv, scaled_w,
++		              scaled_w, scaled_h, kFilterBilinear))
++			return -1;
++		y = scratch;
++		uv = scaled_uv;
++		width = stride = scaled_w;
++		height = scaled_h;
++		scratch = scaled_uv + (size_t)width * height / 2;
++	}
++
++	if (!turn)
++		return NV12Copy(y, stride, uv, stride, dest, pitch, dest_uv, pitch,
++		                width, height);
++
++	int chroma_w = (turn & 1 ? height : width) / 2;
++	int chroma_h = (turn & 1 ? width : height) / 2;
++	uint8_t *u = scratch, *v = u + (size_t)chroma_w * chroma_h;
++
++	if (NV12ToI420Rotate(y, stride, uv, stride, dest, pitch, u, chroma_w,
++	                     v, chroma_w, width, height, (enum RotationMode)(turn * 90)))
++		return -1;
++	MergeUVPlane(u, chroma_w, v, chroma_w, dest_uv, pitch, chroma_w, chroma_h);
++	return 0;
++}
++
++#endif
+--- a/device/camera/piano-camerad.c
++++ b/device/camera/piano-camerad.c
+@@ -37,9 +37,11 @@
+ #include <linux/media.h>
+ #include <linux/v4l2-subdev.h>
+ #include <linux/videodev2.h>
++#include <systemd/sd-login.h>
+ 
+ #include "nv12-bgrx.h"
+ #include "photo-timing.h"
++#include "rotate-frame.h"
+ 
+ /* v4l2loopback private event: capture side streaming started/stopped */
+ #define V4L2_EVENT_PRI_CLIENT_USAGE (V4L2_EVENT_PRIVATE_START + 0x08E00000 + 1)
+@@ -73,6 +75,7 @@
+ 	unsigned int in_w, in_h;	/* sensor mode */
+ 	unsigned int out_w, out_h;	/* ISP output (MN downscaler) */
+ 	bool hflip, vflip;	/* sensor readout flips for an upright image */
++	bool front;
+ 	int again_unit;		/* analogue gain control value for 1x */
+ 	double fps;
+ 	int ccm[9];		/* camera RGB to sRGB, Q10, row-major */
+@@ -97,7 +100,7 @@
+ 		.ccm = { 1732, -667, -40, -230, 1337, -82, -93, -989, 2106 },
+ 	},
+ 	{
+-		.name = "front", .label = "Front Camera",
++		.name = "front", .label = "Front Camera", .front = true,
+ 		.sensor = "ov32d40", .phy = "msm_csiphy4",
+ 		.csid = "msm_csid1", .vfe = "msm_vfe1_pix",
+ 		.video = "msm_vfe1_video3",
+@@ -126,12 +129,14 @@
+ struct cam {
+ 	const struct cam_cfg *cfg;
+ 	int loop_fd;
++	bool portrait;		/* actual loopback canvas, fixed while in use */
++	uint64_t next_resize;
+ 	bool streaming;
+ 	int vid_fd, sensor_fd, vfe_fd, vcm_fd;
+ 	struct buf bufs[NUM_BUFS];
+ 	unsigned int bpl, sizeimage, nbufs;
+ 	size_t uv_offset, frame_span;
+-	uint8_t *stage;		/* converted BGRx or repacked NV12 output */
++	uint8_t *rotated, *scratch;
+ 	unsigned long frames;
+ 	/* sensor control ranges */
+ 	int exp_min, exp_max, ag_min, ag_max;
+@@ -169,6 +174,69 @@
+ /* Local publication workaround; ISP capture and control statistics stay NV12. */
+ static bool output_bgrx = false;
+ 
++/* Follow the active desktop even when another user remains logged in. */
++static struct {
++	int fd;
++	uid_t uid;
++	uint64_t next_check;
++	bool received;
++	uint8_t transform;
++} rotation = { .fd = -1 };
++
++static void disconnect_rotation(void)
++{
++	if (rotation.fd >= 0)
++		close(rotation.fd);
++	rotation.fd = -1;
++	rotation.received = false;
++	rotation.transform = 0;
++}
++
++static void check_session(uint64_t now)
++{
++	struct sockaddr_un address = { .sun_family = AF_UNIX };
++	struct ucred peer;
++	socklen_t size = sizeof(peer);
++	uid_t uid;
++	int fd;
++
++	rotation.next_check = now + 2000000000ULL;
++	if (sd_seat_get_active("seat0", NULL, &uid) < 0) {
++		disconnect_rotation();
++		return;
++	}
++	if (rotation.received && rotation.uid == uid)
++		return;
++	disconnect_rotation();
++	snprintf(address.sun_path, sizeof(address.sun_path),
++		 "/run/user/%u/piano-rotation/transform", uid);
++	fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
++	if (fd < 0)
++		return;
++	if (connect(fd, (struct sockaddr *)&address, sizeof(address)) < 0 ||
++	    getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) < 0 || peer.uid != uid) {
++		close(fd);
++		return;
++	}
++	rotation.fd = fd;
++	rotation.uid = uid;
++}
++
++static void read_rotation(void)
++{
++	uint8_t turns[32];
++	ssize_t count = read(rotation.fd, turns, sizeof(turns));
++
++	if (count < 0 && (errno == EINTR || errno == EAGAIN))
++		return;
++	if (count <= 0 || turns[count - 1] > 3) {
++		disconnect_rotation();
++		return;
++	}
++	rotation.received = true;
++	rotation.transform = turns[count - 1];
++}
++
+ static void logmsg(const struct cam *c, const char *fmt, ...)
+ {
+ 	va_list ap;
+@@ -545,38 +613,55 @@
+ static int loopback_init(struct cam *c)
+ {
+ 	const struct cam_cfg *cfg = c->cfg;
++	bool portrait = rotation.transform & 1;
++	unsigned int width = portrait ? cfg->out_h : cfg->out_w;
++	unsigned int height = portrait ? cfg->out_w : cfg->out_h;
+ 	struct v4l2_format f = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT };
+ 	struct v4l2_streamparm p = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT };
+ 	struct v4l2_event_subscription sub = {
+ 		.type = V4L2_EVENT_PRI_CLIENT_USAGE,
++		.flags = V4L2_EVENT_SUB_FL_SEND_INITIAL,
+ 	};
+ 	size_t size = frame_size(cfg);
+ 
++	f.fmt.pix.width = width;
++	f.fmt.pix.height = height;
++	f.fmt.pix.pixelformat = output_bgrx ? V4L2_PIX_FMT_XBGR32 : V4L2_PIX_FMT_NV12;
++	f.fmt.pix.field = V4L2_FIELD_NONE;
++	f.fmt.pix.bytesperline = width * (output_bgrx ? 4 : 1);
++	f.fmt.pix.sizeimage = size;
++	/* full range BT.601 YCbCr, sRGB transfer */
++	f.fmt.pix.colorspace = output_bgrx ? V4L2_COLORSPACE_SRGB : V4L2_COLORSPACE_JPEG;
++	if (c->loop_fd >= 0) {
++		/* A reader may still own buffers after STREAMOFF. Only reopen the
++		 * write() handle once the new format is available. */
++		struct v4l2_format probe = f;
++		if (xioctl(c->loop_fd, VIDIOC_TRY_FMT, &probe) < 0 ||
++		    probe.fmt.pix.width != width || probe.fmt.pix.height != height)
++			return 0;
++		close(c->loop_fd);
++	}
+ 	c->loop_fd = open_loopback(cfg->label);
+ 	if (c->loop_fd < 0) {
+ 		logmsg(c, "no v4l2loopback device \"%s\"", cfg->label);
+ 		return -1;
+ 	}
+ 
+-	f.fmt.pix.width = cfg->out_w;
+-	f.fmt.pix.height = cfg->out_h;
+-	f.fmt.pix.pixelformat = output_bgrx ? V4L2_PIX_FMT_XBGR32 : V4L2_PIX_FMT_NV12;
+-	f.fmt.pix.field = V4L2_FIELD_NONE;
+-	f.fmt.pix.bytesperline = cfg->out_w * (output_bgrx ? 4 : 1);
+-	f.fmt.pix.sizeimage = size;
+-	/* full range BT.601 YCbCr, sRGB transfer */
+-	f.fmt.pix.colorspace = output_bgrx ? V4L2_COLORSPACE_SRGB : V4L2_COLORSPACE_JPEG;
+ 	if (xioctl(c->loop_fd, VIDIOC_S_FMT, &f) < 0 ||
+ 	    xioctl(c->loop_fd, VIDIOC_G_FMT, &f) < 0) {
+ 		logmsg(c, "loopback format: %s", strerror(errno));
+ 		return -1;
+ 	}
++	/* A new reader can pin the previous dimensions during the reopen. */
++	c->portrait = f.fmt.pix.height > f.fmt.pix.width;
++	width = c->portrait ? cfg->out_h : cfg->out_w;
++	height = c->portrait ? cfg->out_w : cfg->out_h;
+ 	if (f.fmt.pix.pixelformat != (output_bgrx ? V4L2_PIX_FMT_XBGR32 : V4L2_PIX_FMT_NV12) ||
+-	    f.fmt.pix.width != cfg->out_w || f.fmt.pix.height != cfg->out_h ||
+-	    f.fmt.pix.bytesperline != cfg->out_w * (output_bgrx ? 4 : 1) ||
++	    f.fmt.pix.width != width || f.fmt.pix.height != height ||
++	    f.fmt.pix.bytesperline != width * (output_bgrx ? 4 : 1) ||
+ 	    f.fmt.pix.sizeimage != size) {
+ 		logmsg(c, "loopback did not accept tightly packed %s %ux%u",
+-		       output_bgrx ? "BGRx" : "NV12", cfg->out_w, cfg->out_h);
++		       output_bgrx ? "BGRx" : "NV12", width, height);
+ 		return -1;
+ 	}
+ 
+@@ -596,6 +681,20 @@
+ 	loopback_uevent(c->loop_fd);
+ 
+ 	return 0;
++}
++
++static int setup_loopback(struct cam *c)
++{
++	if (loopback_init(c) < 0 && c->loop_fd >= 0) {
++		close(c->loop_fd);
++		c->loop_fd = -1;
++	}
++	return c->loop_fd;
++}
++
++static bool needs_resize(const struct cam *c)
++{
++	return c->loop_fd < 0 || c->portrait != (rotation.transform & 1);
+ }
+ 
+ /* ------------------------------------------------------------------ */
+@@ -614,6 +713,23 @@
+ 		 (int)lround(c->rgain * WB_UNITY));
+ 	ctrl_set(c->vfe_fd, V4L2_CID_BLUE_BALANCE,
+ 		 (int)lround(c->bgain * WB_UNITY));
++}
++
++/* Return tightly packed NV12. Wayland turns counter-clockwise, libyuv clockwise. */
++static const uint8_t *oriented_frame(struct cam *c, const uint8_t *y,
++				     const uint8_t *uv, bool portrait)
++{
++	unsigned int w = c->cfg->out_w, h = c->cfg->out_h;
++	unsigned int turn = c->cfg->front ? rotation.transform :
++				     (4 - rotation.transform) % 4;
++
++	if (!turn && !portrait && c->bpl == w)
++		return y;
++	if (rotate_frame(y, uv, c->bpl, w, h, turn, portrait, c->rotated, c->scratch)) {
++		logmsg(c, "failed to rotate NV12 frame");
++		return NULL;
++	}
++	return c->rotated;
+ }
+ 
+ static int prepare_strobe(struct cam *c, uint64_t *lead, uint64_t *pulse);
+@@ -645,10 +760,11 @@
+ 		close(c->vcm_fd);
+ 	if (c->vfe_fd >= 0)
+ 		close(c->vfe_fd);
+-	free(c->stage);
++	free(c->rotated);
++	free(c->scratch);
+ 
+ 	memset(c->bufs, 0, sizeof(c->bufs));
+-	c->stage = NULL;
++	c->rotated = c->scratch = NULL;
+ 	c->nbufs = c->bpl = c->sizeimage = 0;
+ 	c->uv_offset = c->frame_span = 0;
+ 	c->vid_fd = c->sensor_fd = c->vfe_fd = c->vcm_fd = -1;
+@@ -800,11 +916,12 @@
+ 		       c->sizeimage, c->frame_span);
+ 		goto out;
+ 	}
+-	if (output_bgrx || c->bpl != cfg->out_w) {
+-		c->stage = malloc(frame_size(cfg));
+-		if (!c->stage)
+-			goto out;
+-	}
++	size_t pixels = (size_t)cfg->out_w * cfg->out_h;
++	c->rotated = malloc(pixels * 3 / 2);
++	/* Conversion can reuse the rotation workspace once NV12 is packed. */
++	c->scratch = malloc(pixels * (output_bgrx ? 4 : 2));
++	if (!c->rotated || !c->scratch)
++		goto out;
+ 
+ 	if (xioctl(c->vid_fd, VIDIOC_REQBUFS, &rb) < 0 || rb.count < 2 ||
+ 	    rb.count > NUM_BUFS) {
+@@ -1366,17 +1483,14 @@
+ 		af_update(c, y, c->bpl);
+ 		photo_frame(c, y, uv, &b);
+ 
+-		out = y;
++		out = oriented_frame(c, y, uv, c->portrait);
++		if (!out)
++			goto requeue;
+ 		if (output_bgrx) {
+-			nv12_to_bgrx(y, uv, c->bpl, c->stage, cfg->out_w, cfg->out_h);
+-			out = c->stage;
+-		} else if (c->stage) {
+-			uint8_t *d = c->stage;
+-
+-			for (unsigned int r = 0; r < cfg->out_h * 3 / 2; r++)
+-				memcpy(d + (size_t)r * cfg->out_w,
+-				       y + (size_t)r * c->bpl, cfg->out_w);
+-			out = c->stage;
++			unsigned int w = c->portrait ? cfg->out_h : cfg->out_w;
++			unsigned int h = c->portrait ? cfg->out_w : cfg->out_h;
++			nv12_to_bgrx(out, out + (size_t)w * h, w, c->scratch, w, h);
++			out = c->scratch;
+ 		}
+ 		if (loopback_write_frame(c, out) < 0)
+ 			logmsg(c, "loopback write: %s", strerror(errno));
+@@ -1641,14 +1755,11 @@
+ 
+ 	for (unsigned int i = 0; i < NUM_CAMS; i++) {
+ 		cams[i].cfg = &cam_cfgs[i];
++		cams[i].loop_fd = -1;
+ 		cams[i].vid_fd = cams[i].sensor_fd = cams[i].vfe_fd =
+ 			cams[i].vcm_fd = -1;
+-		if (loopback_init(&cams[i]) == 0)
++		if (setup_loopback(&cams[i]) >= 0)
+ 			ncams++;
+-		else if (cams[i].loop_fd >= 0) {
+-			close(cams[i].loop_fd);
+-			cams[i].loop_fd = -1;
+-		}
+ 	}
+ 	if (!ncams) {
+ 		logmsg(NULL, "no camera outputs");
+@@ -1663,14 +1774,27 @@
+ 	notify_ready();
+ 
+ 	while (!quit) {
+-		struct pollfd pfd[2 * NUM_CAMS + 3 + CONTROL_CLIENTS];
++		struct pollfd pfd[2 * NUM_CAMS + 4 + CONTROL_CLIENTS];
+ 		struct cam *owner[2 * NUM_CAMS];
+ 		bool is_vid[2 * NUM_CAMS];
+ 		unsigned int n = 0;
++		uint64_t now = photo_monotonic_ns();
++		int timeout = 1000;
++
++		if (now >= rotation.next_check)
++			check_session(now);
+ 
+ 		for (unsigned int i = 0; i < NUM_CAMS; i++) {
+ 			struct cam *c = &cams[i];
+ 
++			if (!c->streaming && needs_resize(c)) {
++				if (now >= c->next_resize) {
++					int fd = setup_loopback(c);
++					c->next_resize = now + (fd < 0 ? 2000000000ULL : 250000000ULL);
++				}
++				if (c->loop_fd >= 0 && needs_resize(c))
++					timeout = 250;
++			}
+ 			if (c->loop_fd < 0)
+ 				continue;
+ 			pfd[n] = (struct pollfd){ .fd = c->loop_fd,
+@@ -1690,13 +1814,17 @@
+ 		pfd[n + 2] = (struct pollfd){ .fd = control_fd, .events = POLLIN };
+ 		for (unsigned int i = 0; i < CONTROL_CLIENTS; i++)
+ 			pfd[n + 3 + i] = (struct pollfd){ .fd = control_clients[i], .events = POLLIN };
+-		if (poll(pfd, n + 3 + CONTROL_CLIENTS, 1000) < 0) {
++		unsigned int display = n + 3 + CONTROL_CLIENTS;
++		pfd[display] = (struct pollfd){ .fd = rotation.fd, .events = POLLIN };
++		if (poll(pfd, display + 1, timeout) < 0) {
+ 			if (errno == EINTR)
+ 				continue;
+ 			logmsg(NULL, "poll: %s", strerror(errno));
+ 			break;
+ 		}
+ 
++		if (pfd[display].revents)
++			read_rotation();
+ 		for (unsigned int i = 0; i < CONTROL_CLIENTS; i++)
+ 			if (pfd[n + 3 + i].revents) control_receive(i);
+ 		if (pfd[n + 2].revents & POLLIN) control_accept();
+--- a/device/camera/photo.h
++++ b/device/camera/photo.h
+@@ -223,7 +223,15 @@
+ 			return;
+ 		}
+ 	}
+-	unsigned int w = c->cfg->out_w, h = c->cfg->out_h;
++	/* Photos always use the full sensor output, even during a letterboxed preview. */
++	bool portrait = rotation.transform & 1;
++	unsigned int w = portrait ? c->cfg->out_h : c->cfg->out_w;
++	unsigned int h = portrait ? c->cfg->out_w : c->cfg->out_h;
++	const uint8_t *frame = oriented_frame(c, y, uv, portrait);
++	if (!frame) {
++		photo_end("ERR photo rotation");
++		return;
++	}
+ 	size_t size = (size_t)w * h * 4;
+ 	int fd = memfd_create("camera-photo", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+ 	if (fd < 0 || ftruncate(fd, size)) {
+@@ -237,7 +245,7 @@
+ 		photo_end("ERR photo mapping");
+ 		return;
+ 	}
+-	nv12_to_bgrx(y, uv, c->bpl, pixels, w, h);
++	nv12_to_bgrx(frame, frame + (size_t)w * h, w, pixels, w, h);
+ 	munmap(pixels, size);
+ 	if (fcntl(fd, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL)) {
+ 		close(fd);
+--- a/device/camera/piano-camera.py
++++ b/device/camera/piano-camera.py
+@@ -84,7 +84,7 @@
+         try:
+             self.pipeline = Gst.parse_launch(
+                 f'v4l2src device={path} ! videoconvert ! videoscale ! '
+-                'video/x-raw,format=RGB,width=768,height=576 ! '
++                'video/x-raw,format=RGB,width=(int)[1,768],height=(int)[1,768],pixel-aspect-ratio=1/1 ! '
+                 'appsink name=preview emit-signals=true max-buffers=1 drop=true sync=false')
+             self.pipeline.get_by_name('preview').connect('new-sample', self.sample)
+             bus = self.pipeline.get_bus()
+@@ -120,16 +120,17 @@
+             self.preview_pending = True
+         buffer = sample.get_buffer()
+         pixels = buffer.extract_dup(0, buffer.get_size())
+-        GLib.idle_add(self.show_preview, pixels)
++        caps = sample.get_caps().get_structure(0)
++        GLib.idle_add(self.show_preview, pixels, caps['width'], caps['height'])
+         return Gst.FlowReturn.OK
+ 
+-    def show_preview(self, pixels):
++    def show_preview(self, pixels, width, height):
+         with self.lock:
+             self.preview_pending = False
+             busy = self.pending is not None
+         if not self.closed:
+             self.picture.set_paintable(Gdk.MemoryTexture.new(
+-                768, 576, Gdk.MemoryFormat.R8G8B8, GLib.Bytes.new(pixels), 768 * 3))
++                width, height, Gdk.MemoryFormat.R8G8B8, GLib.Bytes.new(pixels), (width * 3 + 3) & ~3))
+             self.shutter.set_sensitive(not busy)
+         return GLib.SOURCE_REMOVE
+ 
+--- a/tools/piano-camera-test.py
++++ b/tools/piano-camera-test.py
+@@ -232,8 +232,10 @@
+         loop = find(nodes(), name.title() + ' Camera')
+         fmt = ioctl(loop, 4, request(208, 1))
+         w, h, fourcc, field, stride, size = struct.unpack_from('=IIIIII', fmt, 8)
+-        if (w, h, fourcc, stride, size) != (WIDTH, HEIGHT, int.from_bytes(b'NV12', 'little'), WIDTH, FRAME_SIZE):
++        if ((w, h) not in ((WIDTH, HEIGHT), (HEIGHT, WIDTH)) or
++                (fourcc, stride, size) != (int.from_bytes(b'NV12', 'little'), w, FRAME_SIZE)):
+             raise RuntimeError('Loopback format/stride differs from the community NV12 contract')
++        result.update(width=w, height=h)
+         with (folder / 'v4l2-ctl.log').open('wb') as err:
+             proc = subprocess.Popen(['v4l2-ctl', '-d', loop, '--silent', '--stream-mmap=4',
+                                      '--stream-to=-'], stdout=subprocess.PIPE, stderr=err)

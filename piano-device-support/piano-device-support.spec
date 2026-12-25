@@ -3,14 +3,13 @@
 
 Name:           piano-device-support
 Version:        1.6.7
-Release:        1%{?dist}
+Release:        3%{?dist}
 Summary:        Piano platform, touchscreen and user-space device support
 License:        MIT AND BSD-3-Clause AND BSD-2-Clause-Patent AND GPL-2.0-only AND Apache-2.0
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
 ExclusiveArch:  aarch64
 Source0:        piano-source-%{upstream_tag}.tar.gz
-# Fedora keeps its own speaker rotation helper: the upstream one only follows
-# GNOME, this one follows Mutter or KScreen.
+# The speakers and cameras follow the compositor's effective display orientation.
 Source1:        piano-speaker-rotation.py
 # Public panel calibrations extracted from the stock OTA THP configuration, and
 # the Fedora panel selector; see docs/upstream-sync.md.
@@ -18,10 +17,12 @@ Source2:        piano-csot-thp-calibration.json
 Source3:        piano-boe-thp-calibration.json
 Source4:        piano-thp-calibration
 Source5:        10-piano-thp-calibration.conf
+Source6:        piano-wayland-transform.c
+Source7:        piano-wayland-transform.service
 # Fedora carries local fixes as patches; the tree itself stays unmodified.
 Patch0001:      0001-pen-docked-bond-recovery.patch
 Patch0002:      0002-pipewire-enable-the-speaker-upmix.patch
-Patch0003:      0003-speaker-rotation-wait-for-plasma.patch
+Patch0003:      0003-speaker-rotation-follow-wayland.patch
 Patch0004:      0004-dracut-resolve-the-fedora-busybox.patch
 Patch0005:      0005-dracut-do-not-replace-init.patch
 BuildRequires:  gcc-c++
@@ -30,6 +31,7 @@ BuildRequires:  make
 BuildRequires:  python3
 BuildRequires:  systemd-devel
 BuildRequires:  systemd-rpm-macros
+BuildRequires:  pkgconfig(wayland-client)
 Requires:       python3 python3-gobject python3-pyudev systemd-libs
 Requires:       busybox
 Requires:       v4l-utils
@@ -54,6 +56,9 @@ supplied by a separate hook package.
 # The Fedora package builds the same reader upstream ships, instead of taking it
 # from the Ubuntu payload.
 make -C device/piano-thp build/piano-thp-live CXXFLAGS="%{optflags} -std=c++20"
+%{__cc} %{optflags} -std=c11 -Wall -Wextra -Werror \
+    -o piano-wayland-transform %{SOURCE6} \
+    $(pkg-config --cflags --libs wayland-client libsystemd)
 
 %install
 # Upstream's Debian payload is this packaging tree plus the shared charging
@@ -135,6 +140,10 @@ install -Dm644 packaging/piano-ubuntu-desktop/usr/lib/systemd/user/piano-speaker
     %{buildroot}%{_userunitdir}/piano-speaker-rotation.service
 install -Dm755 %{SOURCE1} \
     %{buildroot}%{_libexecdir}/piano/speaker-rotation.py
+install -Dm755 piano-wayland-transform \
+    %{buildroot}%{_libexecdir}/piano/wayland-transform
+install -Dm644 %{SOURCE7} %{buildroot}%{_userunitdir}/piano-wayland-transform.service
+install -Dm644 device/camera/LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE.wayland-transform
 install -Dm644 packaging/piano-ubuntu-desktop/usr/share/piano/speaker-rotation/config.json \
     %{buildroot}%{_datadir}/piano/speaker-rotation/config.json
 install -Dm644 \
@@ -163,6 +172,7 @@ sed -i \
 
 %files
 %license LICENSE
+%license %{_licensedir}/%{name}/LICENSE.wayland-transform
 %doc NOTICE
 %config(noreplace) /etc/security/limits.d/90-piano-gunyah.conf
 %config(noreplace) /etc/piano-network
@@ -191,6 +201,7 @@ sed -i \
 %{_prefix}/lib/systemd/sleep.conf.d
 %{_prefix}/lib/systemd/system-sleep/tablet-charge-sample
 %{_userunitdir}/piano-speaker-rotation.service
+%{_userunitdir}/piano-wayland-transform.service
 %{_prefix}/libexec/tablet-charge-behaviour
 %{_prefix}/libexec/tablet-charge-display
 %{_prefix}/libexec/tablet-charge-sample
@@ -206,9 +217,9 @@ sed -i \
 
 %post
 %systemd_post piano-debug-timeout.service piano-pen-radio.service piano-wlan-region.service tablet-charge-events.service tablet-charge-sample.timer
-%systemd_user_post piano-speaker-rotation.service
+%systemd_user_post piano-speaker-rotation.service piano-wayland-transform.service
 if command -v systemctl >/dev/null 2>&1; then
-    systemctl --global enable piano-speaker-rotation.service >/dev/null 2>&1 || :
+    systemctl --global enable piano-speaker-rotation.service piano-wayland-transform.service >/dev/null 2>&1 || :
     systemctl disable --now piano-debug.service >/dev/null 2>&1 || :
     # Releases before 1.6.1-8 started the staged piano-touch reader instead.
     systemctl disable --now piano-touch.service >/dev/null 2>&1 || :
@@ -229,9 +240,9 @@ fi
 
 %preun
 %systemd_preun piano-wlan-region.service tablet-charge-events.service tablet-charge-sample.timer
-%systemd_user_preun piano-speaker-rotation.service
+%systemd_user_preun piano-speaker-rotation.service piano-wayland-transform.service
 if [ "$1" -eq 0 ] && command -v systemctl >/dev/null 2>&1; then
-    systemctl --global disable piano-speaker-rotation.service >/dev/null 2>&1 || :
+    systemctl --global disable piano-speaker-rotation.service piano-wayland-transform.service >/dev/null 2>&1 || :
 fi
 
 %postun
@@ -240,6 +251,10 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %changelog
+* Fri Dec 25 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-3
+- Share the Wayland display transform with the speakers and cameras across desktops
+- Update mixer gains on rotation and when PipeWire replaces the filter node
+
 * Fri Dec 04 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-1
 - Follow the v1.6.7 device payload
 - Select the international WLAN board file at boot on international units

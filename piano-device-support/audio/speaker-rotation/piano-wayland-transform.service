@@ -1,0 +1,15 @@
+[Unit]
+Description=Follow the tablet display orientation on Wayland
+PartOf=graphical-session.target
+
+[Service]
+Type=notify
+RuntimeDirectory=piano-rotation
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/libexec/piano/wayland-transform
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

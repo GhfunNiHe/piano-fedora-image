@@ -1,10 +1,13 @@
 --- a/packaging/piano-ubuntu-desktop/usr/lib/systemd/user/piano-speaker-rotation.service
 +++ b/packaging/piano-ubuntu-desktop/usr/lib/systemd/user/piano-speaker-rotation.service
-@@ -1,6 +1,6 @@
- [Unit]
+@@ -2,3 +2,4 @@
  Description=Rotate stereo output across the tablet speakers
 -After=pipewire.service wireplumber.service
-+After=pipewire.service wireplumber.service plasma-workspace.target
++Wants=piano-wayland-transform.service
++After=pipewire.service wireplumber.service piano-wayland-transform.service
  PartOf=graphical-session.target
- 
- [Service]
+@@ -7,2 +8,4 @@
+ Type=simple
++Restart=on-failure
++RestartSec=2
+ ExecStart=/usr/libexec/piano/speaker-rotation.py /usr/share/piano/speaker-rotation/config.json

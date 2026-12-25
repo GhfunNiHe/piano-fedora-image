@@ -85,12 +85,34 @@
    | --- | --- |
    | `0001-pen-docked-bond-recovery` | M80p 笔座蓝牙 bond 失效后自动重配、空 HID 身份重连 |
    | `0002-pipewire-enable-the-speaker-upmix` | 两份 up-mix 配置补上 `channelmix.upmix = true` |
-   | `0003-speaker-rotation-wait-for-plasma` | 旋转服务在上游的 `After=` 里加上 `plasma-workspace.target` |
+   | `0003-speaker-rotation-follow-wayland` | 扬声器服务等待 Wayland 方向服务就绪，PipeWire 断开后自动重启 |
    | `0004-dracut-resolve-the-fedora-busybox` | dracut 用发行版 BusyBox，`inst_binary` 带出依赖库 |
 
-   只有 `piano-speaker-rotation.py`（Fedora 自己的 Mutter/KScreen 版本）和 OTA 提取的
-   两份校准 JSON 是独立文件；其余全部来自源码树。补丁随上游源码变化重新生成，删掉或
-   改名上游文件时先核对这份 spec。
+   Fedora 单独维护扬声器脚本、方向服务和两份 OTA 触控校准 JSON。workflow 把
+   `piano-device-support/audio/speaker-rotation/` 下的 Python 脚本、C 源码和用户服务
+   暂存到 RPM `SOURCES`，分别对应 `Source1`、`Source6`、`Source7`。更新上游时核对
+   `config.json` 的声道顺序和混音节点名，按新源码重新生成补丁。
+
+   两个用户服务随 `graphical-session.target` 启停。使用非默认 Wayland 套接字的会话需要把
+   `WAYLAND_DISPLAY` 导入 systemd 用户环境。方向服务移植自
+   [marble-device-support 的 Wayland 监听器](https://github.com/GhfunNiHe/marble-device-support/blob/13a502ae5617f3eecf4e2f2b891dd9bae2c8b754/camera/marble-camera-rotation.c)。
+   `piano-wayland-transform.service` 从 `wl_output.geometry` 读取实际显示方向，优先选择
+   `DSI-` 内屏，只有一个输出时使用该输出。客户端连接 `$XDG_RUNTIME_DIR/piano-rotation/transform`
+   后立即收到一个方向字节（0–3），之后按变化推送。扬声器服务按方向和 PipeWire 节点身份
+   更新四路增益。相机守护进程通过 logind 查找 `seat0` 的活动用户并核对套接字对端 UID。
+   方向服务断开时两者回到 Piano 默认横屏，重连后读取当前方向。
+
+   同步 `piano-camerad` 时按以下行为复核 Fedora 补丁：
+
+   - `0002` 参考 marble 的 `0b1802d`。前后摄像头的 ISP 输出为 1920×1440 NV12，前置与后置
+     旋转方向相反。Wayland 的 90 度变换为逆时针，libyuv 的 kRotate90 为顺时针，后置摄像头
+     因此使用反向角度，前置摄像头使用屏幕角度。空闲时回环节点随横竖屏交换宽高。采集中按已协商的尺寸等比加边，
+     关闭再打开相机即可使用新尺寸。GTK 预览读取实际尺寸，照片按拍摄方向使用完整分辨率。
+   - `0003` 参考 marble 的 `adc6c30`。对 `video40`、`video41` 的 Piano 相机节点关闭
+     `node.cache-params`，让 PipeWire 客户端重新枚举当前格式。
+   - `0004` 处理快速重开时 `STREAMON` 成功却收不到首帧的情况。仍有应用读取时重试该路采集，
+     保留应用已协商的回环格式。
+
 6. `xiaomi-piano-firmware` 也从源码树构建：`%build` 用 `m4` + `alsatplg` 从 `device/audio`
    编译两个 ALSA 拓扑（依赖 `audioreach-topology` 的固定 commit，`AUDIOREACH_SOURCE_*` 钉住），
    并用 `device/audio/{diagnostic,card}.json` 的 size/SHA256 校验，工具链改了字节就构建失败；

@@ -1,0 +1,59 @@
+--- a/device/camera/piano-camerad.c
++++ b/device/camera/piano-camerad.c
+@@ -131,6 +131,8 @@
+ 	int loop_fd;
+ 	bool portrait;		/* actual loopback canvas, fixed while in use */
+ 	uint64_t next_resize;
++	bool in_use;		/* a loopback reader requested streaming */
++	uint64_t start_deadline;
+ 	bool streaming;
+ 	int vid_fd, sensor_fd, vfe_fd, vcm_fd;
+ 	struct buf bufs[NUM_BUFS];
+@@ -1510,14 +1512,27 @@
+ 
+ 		if (ev.type != V4L2_EVENT_PRI_CLIENT_USAGE)
+ 			continue;
+-		if (u->count && !c->streaming) {
+-			/* a current frame until the camera delivers */
+-			loopback_black(c);
+-			cam_start(c);
+-		}
+-		else if (!u->count && c->streaming)
++		c->in_use = u->count != 0;
++		if (!c->in_use && c->streaming)
+ 			cam_stop(c);
+-	}
++		if (!c->in_use)
++			c->start_deadline = 0;
++	}
++}
++
++/* On rapid reopen STREAMON may succeed without producing a single frame.
++ * Recover the ISP without dropping the reader's negotiated loopback format. */
++static void ensure_capture(struct cam *c, uint64_t now)
++{
++	if (now < c->start_deadline)
++		return;
++	if (c->streaming) {
++		logmsg(c, "no first frame, restarting capture");
++		cam_stop(c);
++	}
++	loopback_black(c);
++	int result = cam_start(c);
++	c->start_deadline = photo_monotonic_ns() + (result < 0 ? 2000000000ULL : 750000000ULL);
+ }
+ 
+ /*
+@@ -1787,7 +1802,11 @@
+ 		for (unsigned int i = 0; i < NUM_CAMS; i++) {
+ 			struct cam *c = &cams[i];
+ 
+-			if (!c->streaming && needs_resize(c)) {
++			if (c->in_use && (!c->streaming || !c->frames)) {
++				ensure_capture(c, now);
++				timeout = 250;
++			}
++			if (!c->in_use && needs_resize(c)) {
+ 				if (now >= c->next_resize) {
+ 					int fd = setup_loopback(c);
+ 					c->next_resize = now + (fd < 0 ? 2000000000ULL : 250000000ULL);

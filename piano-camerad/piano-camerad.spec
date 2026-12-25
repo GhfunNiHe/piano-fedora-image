@@ -3,20 +3,26 @@
 
 Name:           piano-camerad
 Version:        0.1+20261113.2
-Release:        2%{?dist}
+Release:        6%{?dist}
 Summary:        Piano camera capture daemon and WirePlumber integration
 License:        MIT
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
 ExclusiveArch:  aarch64
 Source0:        piano-source-%{upstream_tag}.tar.gz
 Patch0001:      0001-camera-disable-stale-rdi-links.patch
+Patch0002:      0002-camera-follow-wayland-output.patch
+Patch0003:      0003-camera-refresh-pipewire-formats.patch
+Patch0004:      0004-camera-retry-stalled-stream-on-reopen.patch
 BuildRequires:  gcc
+BuildRequires:  pkgconfig(libsystemd)
+BuildRequires:  pkgconfig(libyuv)
 BuildRequires:  systemd-rpm-macros
 Requires:       python3 python3-numpy v4l-utils procps-ng kmod wireplumber
 Requires:       python3-gobject python3-gstreamer1 gtk4 gdk-pixbuf2
 Requires:       gstreamer1-plugins-base gstreamer1-plugins-good
 Requires:       gstreamer1-plugins-bad-free
 Requires:       piano-camera-loopback
+Requires:       piano-device-support >= 1.6.7-3
 
 %description
 Camera capture daemon and WirePlumber profile for the Xiaomi Pad 8 Pro.
@@ -29,7 +35,7 @@ v4l2loopback module for the installed Piano kernel.
 %build
 gcc %{optflags} -fvect-cost-model=cheap -Wall -Wextra \
     device/camera/piano-camerad.c device/camera/photo-timing.c \
-    -lm -o piano-camerad
+    $(pkg-config --cflags --libs libsystemd libyuv) -lm -o piano-camerad
 gcc %{optflags} -Wall -Wextra -Werror \
     device/camera/piano-camera-ctl.c -o piano-camera-ctl
 
@@ -76,6 +82,14 @@ install -Dm644 device/camera/source.json \
 %systemd_postun_with_restart piano-camerad.service
 
 %changelog
+* Fri Dec 25 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.1+20261113.2-6
+- Match camera pixel rotation to Wayland's counter-clockwise output transform
+
+* Fri Dec 25 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.1+20261113.2-5
+- Rotate both loopback streams and full-resolution photos with the Wayland display
+- Refresh idle camera dimensions and disable PipeWire format caching
+- Retry capture if STREAMON succeeds but no frame arrives after a quick reopen
+
 * Tue Nov 24 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.1+20261113.2-2
 - Disable stale CSID RDI links before starting the PIX pipeline, fixing the
   rear camera STREAMON -EPIPE
