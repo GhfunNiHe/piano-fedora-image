@@ -48,7 +48,9 @@
    文件名、`%autosetup -n` 目录名、`Release` 和 changelog。
 3. 从签名 APT 索引选择目标 `linux-image-<kernel_release>`，按索引 `SHA256` 校验后解包，
    提取 `/boot/config-<kernel_release>` 替换 `piano-kernel.config`，并与
-   `kernel/abi.json` 的 `config_sha256` 比对。
+   `kernel/abi.json` 的 `config_sha256` 比对。保留基础配置的 `CONFIG_LTO_NONE=y`，
+   用 Fedora 的 `dwarves` 提供 `pahole`。构建时检查内核和模块的 BTF、Rust Binder 与蓝牙，
+   避免启用 ThinLTO 后丢失 Rust Binder。
 4. 在新内核源码上对全部补丁执行 `git apply --check`。补丁必须基于新 commit 重新生成；
    只改 `Source-commit` 行不算适配。
 5. 本地补丁职责：
@@ -57,11 +59,17 @@
      `sm8750-erhai.dts` 的 `mode-switch`、UCSI connector 查找修复和 Type-C mux 修复
      负责 USB 主机/设备模式。
    - `0002` ASoC:按上游源码变化逐条复核。
-   - `0004` ath12k 热重启复位:上游已修复。补丁已不再使用。 THP 不再有本地内核补丁。`piano-device-support` 运行的是上游
-     `piano-thp-live`，只使用驱动自带的 misc 独占流和笔 ioctl；
-     `/proc/nvt_thp_*` 属于已移除的 piano-fedora 运行期，不要为它再加 proc 兼容层。
-6. 不采用上游 `kernel_release` 作为 Fedora 发行字符串；Fedora 继续使用
-   `7.4.0-rc2-sm8750-g<commit>`。
+   - `0004` 蓝牙连接清理回移自 [Linux 2e9a9a7bfe4f](https://github.com/torvalds/linux/commit/2e9a9a7bfe4faa0210d5de8fe8bbfc3334bec64c)。
+     取消还在排队的连接请求时，释放内核里的连接对象，避免下次磁吸时能收到笔的广播却无法连接。
+     更新内核基线时，若已包含该提交或等效修复，移除补丁以及 spec 和工作流中的引用。
+     在 Android 重新配对后带笔启动 Fedora，检查能否自动恢复配对、书写和压感，全程保持蓝牙开启。
+
+   THP 不再有本地内核补丁。`piano-device-support` 运行的是上游
+   `piano-thp-live`，只使用驱动自带的 misc 独占流和笔 ioctl。
+   `/proc/nvt_thp_*` 属于已移除的 piano-fedora 运行期，不要为它再加 proc 兼容层。
+6. Fedora 的内核版本号采用 `7.4.0-rc2-<RPM release>-sm8750-g<commit>`。
+   第 14 版起，同一源码提交的不同 RPM 可分别安装内核和模块，便于保留上一版用于回退。
+   测试分支的内核构建产物从 Actions 下载，只有默认分支自动发布 Release。
 
 ## 用户态组件更新步骤
 

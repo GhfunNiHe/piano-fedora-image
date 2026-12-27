@@ -63,6 +63,7 @@ jobs:
           install -m0644 kernel-sm8750/0001-xiaomi-mca-retry-mipps-in-dfp.patch \
             kernel-sm8750/0002-asoc-reset-runtime-component-count.patch \
             kernel-sm8750/0003-preempt-notifiers-configurable.patch \
+            kernel-sm8750/0004-bluetooth-release-cancelled-connections.patch \
             "$HOME/rpmbuild/SOURCES/"
 
       - name: Install spec build dependencies
@@ -123,6 +124,7 @@ jobs:
 
   release:
     name: Create Kernel Release
+    if: github.ref_name == github.event.repository.default_branch
     needs: build
     runs-on: ubuntu-latest
     permissions:

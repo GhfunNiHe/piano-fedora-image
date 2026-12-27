@@ -6,14 +6,14 @@
 %global KERNEL_RPM_VER 7.4.0~rc2
 %global KERNEL_COMMIT e87020348141086978e542fcd9661fbf4359e82a
 %global KERNEL_SHORT e8702034
-%global KERNEL_RELEASE %{KERNEL_VER}-sm8750-g%{KERNEL_SHORT}
-%global KERNEL_LOCALVERSION -sm8750-g%{KERNEL_SHORT}
+%define KERNEL_LOCALVERSION -%{release}-sm8750-g%{KERNEL_SHORT}
+%define KERNEL_RELEASE %{KERNEL_VER}%{KERNEL_LOCALVERSION}
 %global ROSEMARY_COMMIT 53304e6772e63f28b171d5f0d2b52afa9ef762c3
 %global PIANO_KCFLAGS -O3 -march=armv8.7-a -mtune=oryon-1 -mno-outline-atomics
 
 Name:           kernel-sm8750
 Version:        %{KERNEL_RPM_VER}
-Release:        13.piano%{?dist}
+Release:        14.piano%{?dist}
 Summary:        Mainline Linux kernel for Xiaomi Pad 8 Pro (SM8750)
 License:        ((GPL-2.0-only WITH Linux-syscall-note) OR CDDL-1.0) AND ((GPL-2.0-only WITH Linux-syscall-note) OR Linux-OpenIB) AND 0BSD AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSD-3-Clause-Clear AND CC0-1.0 AND GFDL-1.1-no-invariants-or-later AND GPL-1.0-or-later AND (GPL-1.0-or-later WITH Linux-syscall-note) AND GPL-2.0-only AND (GPL-2.0-only OR CDDL-1.0) AND (GPL-2.0-only OR GFDL-1.2-no-invariants-only) AND (GPL-2.0-only OR GFDL-1.2-no-invariants-or-later) AND (GPL-2.0-only WITH Linux-syscall-note) AND GPL-2.0-or-later AND (GPL-2.0-or-later OR CC-BY-4.0) AND (GPL-2.0-or-later WITH GCC-exception-2.0) AND (GPL-2.0-or-later WITH Linux-syscall-note) AND ISC AND LGPL-2.0-or-later AND (LGPL-2.0-or-later WITH Linux-syscall-note) AND LGPL-2.1-only AND (LGPL-2.1-only WITH Linux-syscall-note) AND LGPL-2.1-or-later AND (LGPL-2.1-or-later WITH Linux-syscall-note) AND (Linux-OpenIB OR GPL-2.0-only) AND (Linux-OpenIB OR GPL-2.0-only OR BSD-2-Clause) AND Linux-man-pages-copyleft AND MIT AND (MPL-1.1 OR GPL-2.0-only) AND (X11 OR GPL-2.0-only) AND (X11 OR GPL-2.0-or-later) AND Zlib AND (copyleft-next-0.3.1 OR GPL-2.0-or-later)
 URL:            %{kernel_url}
@@ -33,8 +33,11 @@ Source8:        https://codeload.github.com/microlift/rosemary/tar.gz/%{ROSEMARY
 Patch0001:      0001-xiaomi-mca-retry-mipps-in-dfp.patch
 Patch0002:      0002-asoc-reset-runtime-component-count.patch
 Patch0003:      0003-preempt-notifiers-configurable.patch
+Patch0004:      0004-bluetooth-release-cancelled-connections.patch
 
 BuildRequires:  bc bison clang ccache diffutils elfutils-devel findutils flex
+BuildRequires:  dwarves >= 1.24
+BuildRequires:  pkgconfig(zlib)
 BuildRequires:  gcc hostname kmod lld llvm make openssl-devel perl-interpreter
 BuildRequires:  python3 python3-devel python3-libfdt python3-pyyaml
 BuildRequires:  rust rust-src bindgen rustfmt clippy
@@ -52,10 +55,10 @@ Requires:       dracut kmod qbootctl
 %description
 The Linux 7.4.0-rc2 SM8750 piano kernel from the v1.6.7 source commit. It
 starts from the config in the compiled upstream kernel package and applies
-the requested ThinLTO, built-in NTSYNC, built-in F2FS and multipath routing
-settings. It also enables PREEMPT_NOTIFIERS (via 0003) for out-of-tree
-modules. The package assembles the piano boot DTB from the freshly
-built desktop DTB and the stock Android base DTB/DTBO in stock/, then
+the built-in NTSYNC, built-in F2FS and multipath routing settings. It keeps
+BTF and Rust Binder enabled without LTO. It enables PREEMPT_NOTIFIERS via
+patch 0003 for out-of-tree modules. The package assembles the piano boot
+DTB from the desktop DTB and the stock Android base DTB/DTBO in stock/, then
 installs it with the v4l2loopback and rosemary (TPIDRRO_EL0 shim) modules.
 
 %package devel
@@ -99,10 +102,17 @@ export KBUILD_BUILD_HOST=mainline
 ./scripts/kconfig/merge_config.sh -m -O "$PWD" .config extra-kernel.config
 ./scripts/config --file .config --set-str LOCALVERSION "%{KERNEL_LOCALVERSION}" --disable LOCALVERSION_AUTO
 make ARCH=arm64 CC="ccache clang" LLVM=1 LLVM_IAS=1 LOCALVERSION= olddefconfig
+for option in LTO_NONE DEBUG_INFO_BTF DEBUG_INFO_BTF_MODULES RUST ANDROID_BINDER_IPC_RUST BT; do
+    grep -qx "CONFIG_$option=y" .config || {
+        echo "Missing CONFIG_$option=y after olddefconfig. Check the build dependencies and kernel config." >&2
+        exit 1
+    }
+done
 make ARCH=arm64 CC="ccache clang" LLVM=1 LLVM_IAS=1 LOCALVERSION= -j%{?_smp_build_ncpus} Image modules dtbs
 
 test "$(cat include/config/kernel.release)" = "%{KERNEL_RELEASE}"
 grep -F 'Linux version %{KERNEL_RELEASE} ' arch/arm64/boot/Image >/dev/null
+llvm-readelf -S -W vmlinux | grep -F ' .BTF ' >/dev/null
 
 rm -rf boot-dtb
 python3 prepare-boot-dtb.py \
@@ -197,6 +207,7 @@ done
 /usr/lib/modules/%{KERNEL_RELEASE}/source
 
 %posttrans
+set -e
 release=%{KERNEL_RELEASE}
 if [ -d /usr/lib/modules/$release ] && [ -d /run/systemd/system ] &&
    [ -e /etc/piano/layout.json ]; then
@@ -215,6 +226,12 @@ if [ "$1" -eq 0 ] && [ -d /run/systemd/system ] &&
 fi
 
 %changelog
+* Sun Dec 27 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 7.4.0~rc2-14.piano
+- Backport Linux 2e9a9a7bfe4f to release cancelled Bluetooth connections
+  so that a docked pen can reconnect after a failed pairing attempt
+- Include the RPM release in the kernel and module paths for parallel installs
+- Disable ThinLTO and require BTF, module BTF and Rust Binder
+
 * Sun Dec 13 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 7.4.0~rc2-13.piano
 - Enable PREEMPT_NOTIFIERS for out-of-tree modules without KVM
 - Add a kernel-devel subpackage with headers for building external modules
