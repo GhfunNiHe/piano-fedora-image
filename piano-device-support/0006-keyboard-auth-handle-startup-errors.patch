@@ -1,0 +1,60 @@
+Fedora keyboard cover startup fixes for xiaomipad-8pro-mainline v1.6.7
+
+Initialize all objects before any jump to the shared cleanup path.
+Do not pass an empty or incomplete firmware read to the TEE loader.
+
+--- a/device/keyboard/auth/main.c
++++ b/device/keyboard/auth/main.c
+@@ -28,7 +28,7 @@
+ ) {
+ 	char dist_name[DIST_NAME_SIZE];
+ 	size_t dist_name_len;
+-	size_t file_size;
++	long file_size;
+ 	char *buffer;
+ 	FILE *file;
+ 	int ret;
+@@ -42,12 +42,20 @@
+ 		return -1;
+ 	}
+
+-	fseek(file, 0, SEEK_END);
+-	file_size = ftell(file);
+-	fseek(file, 0, SEEK_SET);
++	if (fseek(file, 0, SEEK_END) || (file_size = ftell(file)) <= 0 ||
++	    fseek(file, 0, SEEK_SET)) {
++		syslog(LOG_ERR, "Cannot determine the size of %s", file_name);
++		fclose(file);
++		return -1;
++	}
+
+ 	buffer = malloc(file_size);
+-	fread(buffer, 1, file_size, file);
++	if (!buffer || fread(buffer, 1, file_size, file) != (size_t)file_size) {
++		syslog(LOG_ERR, "Cannot read the complete image from %s", file_name);
++		free(buffer);
++		fclose(file);
++		return -1;
++	}
+ 	fclose(file);
+
+ 	ret = IQSEEComCompatAppLoader_loadFromBuffer(
+@@ -79,6 +87,8 @@
+ 	if (init()) return 1;
+ 	Object root_env = Object_NULL;
+ 	Object client_env = Object_NULL;
++	Object app_loader = Object_NULL;
++	Object app_controller = Object_NULL;
+ 	int ret;
+
+ 	ret = MinkCom_getRootEnvObject(&root_env);
+@@ -92,9 +102,6 @@
+ 		syslog(LOG_ERR, "Failed to get TEE Client object, err=%d\n", ret);
+ 		goto exit;
+ 	}
+-
+-	Object app_loader = Object_NULL;
+-	Object app_controller = Object_NULL;
+
+ 	ret = IClientEnv_open(client_env, 122, &app_loader);
+ 	if (ret) {

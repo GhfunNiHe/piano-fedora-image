@@ -121,8 +121,8 @@ jobs:
           git -C "$source_tree" archive --format=tar.gz \
             --prefix=piano-source/ --output "$HOME/rpmbuild/SOURCES/piano-source-$UPSTREAM_TAG.tar.gz" \
             "$UPSTREAM_TAG" device/audio device/boot device/bluetooth device/camera \
-            device/charge-policy device/check device/piano-thp device/platform device/power \
-            device/sensors device/virtualization \
+            device/charge-policy device/check device/keyboard/auth device/piano-thp \
+            device/platform device/power device/sensors device/virtualization \
             initramfs/network.json initramfs/usb-diag \
             packaging/piano-camerad packaging/piano-device-support \
             packaging/piano-ubuntu-desktop \
@@ -248,6 +248,7 @@ jobs:
 
           index_path, destination, source_dir, base_url = sys.argv[1:]
           wanted = {
+              "piano-device-support": "piano-device-support.deb",
               "piano-vm-windows": "piano-vm-windows.deb",
               "gunyahvm": "gunyahvm.deb",
           }
@@ -281,6 +282,13 @@ jobs:
               shutil.copyfile(output, os.path.join(source_dir, source_name))
               print(f"Verified {name} {entry['Version']} ({entry['Architecture']}) -> {source_name}")
           PY
+          # The tag contains the keyboard daemon sources but omits the stock TEE app.
+          support_deb="$HOME/rpmbuild/SOURCES/piano-device-support.deb"
+          manifest="$RUNNER_TEMP/piano-mainline-source/packaging/desktop-packages.json"
+          expected=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["piano-device-support"])' "$manifest")
+          test "$(dpkg-deb -f "$support_deb" Version)" = "$expected"
+          dpkg-deb --fsys-tarfile "$support_deb" | tar -xOf - ./usr/lib/piano-keyboard-auth/devauth.mbn \
+            > "$HOME/rpmbuild/SOURCES/devauth.mbn"
           curl --fail --location --retry 3 \
             --output "$HOME/rpmbuild/SOURCES/gunyahvm-1.8.0-source.tar.zst" \
             "$GUNYAHVM_SOURCE_URL"

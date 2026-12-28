@@ -84,9 +84,8 @@
    上游版本与本仓库适配点。
 4. Debian 包一律从签名 APT 源按 `Packages` 索引校验后取用，不手工替换 deb；本地覆盖文件
    只用于 Fedora 适配，并保持与上游文件分离。
-5. `piano-device-support` 不再转换 Ubuntu deb：`Source0` 是同一个 `piano-source-<tag>.tar.gz`，
-   `%build` 直接 `make -C device/piano-thp build/piano-thp-live`，载荷由
-   `packaging/piano-device-support`、`device/charge-policy` 和少量 `device/*` 脚本组成。
+5. `piano-device-support` 使用 `piano-source-<tag>.tar.gz` 中的源码构建触控和键盘认证程序，
+   并安装 `packaging/piano-device-support`、`device/charge-policy` 和对应的设备脚本。
    Fedora 与上游的差异一律以补丁形式维护，不整文件覆盖：
 
    | 补丁 | 内容 |
@@ -95,6 +94,17 @@
    | `0002-pipewire-enable-the-speaker-upmix` | 两份 up-mix 配置补上 `channelmix.upmix = true` |
    | `0003-speaker-rotation-follow-wayland` | 扬声器服务等待 Wayland 方向服务就绪，PipeWire 断开后自动重启 |
    | `0004-dracut-resolve-the-fedora-busybox` | dracut 用发行版 BusyBox，`inst_binary` 带出依赖库 |
+   | `0006-keyboard-auth-handle-startup-errors` | 键盘认证程序拒绝空文件和未读完的固件，初始化失败时只释放已创建的对象 |
+
+   键盘认证程序按上游 `tools/build-device-debs.py` 从 `device/keyboard/auth` 编译。
+   v1.6.7 的 Git 标签未包含 `devauth.mbn`，CI 从签名索引校验过的 `piano-device-support`
+   deb 中仅提取该文件，并核对包版本与上游 `packaging/desktop-packages.json` 一致。
+   RPM 将它原样安装至 `/usr/lib/piano-keyboard-auth/devauth.mbn`。键盘控制器使用的
+   `MCU_Upgrade.bin` 仍由 `xiaomi-piano-firmware` 提供。
+
+   升级后用 `systemctl status piano-keyboard-auth` 检查服务。接回键盘保护盖后，
+   用 `journalctl -b -u piano-keyboard-auth` 确认出现新的 `Sent pad token to kernel driver`，
+   再测试实际输入。升级时保留手动禁用的设置。
 
    同步笔服务时，确认重新磁吸不会丢弃仍在等待回包的请求。即使 BlueZ 已报告
    `Connected=true`，也要等 `Connect` 成功回包后再发起 `Pair`。遇到 `InProgress` 或

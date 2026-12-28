@@ -3,9 +3,9 @@
 
 Name:           piano-device-support
 Version:        1.6.7
-Release:        12%{?dist}
+Release:        13%{?dist}
 Summary:        Piano platform, touchscreen and user-space device support
-License:        MIT AND BSD-3-Clause AND BSD-2-Clause-Patent AND GPL-2.0-only AND Apache-2.0 AND LicenseRef-MITNC-1.1
+License:        MIT AND BSD-3-Clause AND BSD-3-Clause-Clear AND BSD-2-Clause-Patent AND GPL-2.0-only AND Apache-2.0 AND LicenseRef-MITNC-1.1 AND LicenseRef-Proprietary-Firmware
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
 ExclusiveArch:  aarch64
 Source0:        piano-source-%{upstream_tag}.tar.gz
@@ -22,12 +22,17 @@ Source7:        piano-wayland-transform.service
 # Fedora pairing changes only. See Patch0001 for attribution and scope.
 Source8:        MITNC-1.1.txt
 Source9:        test-pen-pairing.py
+# Stock TEE application from the matching signed upstream device package.
+Source10:       devauth.mbn
 # Fedora carries local fixes as patches; the tree itself stays unmodified.
 Patch0001:      0001-pen-docked-bond-recovery.patch
 Patch0002:      0002-pipewire-enable-the-speaker-upmix.patch
 Patch0003:      0003-speaker-rotation-follow-wayland.patch
 Patch0004:      0004-dracut-resolve-the-fedora-busybox.patch
 Patch0005:      0005-dracut-do-not-replace-init.patch
+Patch0006:      0006-keyboard-auth-handle-startup-errors.patch
+BuildRequires:  diffutils
+BuildRequires:  gcc
 BuildRequires:  gcc-c++
 BuildRequires:  json-devel
 BuildRequires:  make
@@ -48,7 +53,7 @@ Obsoletes:      xiaomi-mipps-auth < 1.1.1-5
 
 %description
 Runtime device support for the Xiaomi Pad 8 Pro: platform services,
-the upstream touch and pen tip input, the upstream pen radio and charging
+touch and pen input, keyboard cover authentication, pen radio and charging
 helpers, power/sleep policy, and developer mode. Kernel boot policy is
 supplied by a separate hook package.
 
@@ -59,6 +64,15 @@ supplied by a separate hook package.
 # The Fedora package builds the same reader upstream ships, instead of taking it
 # from the Ubuntu payload.
 make -C device/piano-thp build/piano-thp-live CXXFLAGS="%{optflags} -std=c++20"
+# Use the same listener sources and bundled ARM64 libraries as build-device-debs.py.
+(
+    cd device/keyboard/auth
+    listeners=minkipc/listeners
+    %{__cc} %{optflags} %{build_ldflags} -pthread -o piano-keyboard-auth \
+        main.c "$listeners"/librpmbservice/*.c "$listeners"/listenercbo/src/CListenerCBO.c \
+        -Igenerated -I"$listeners"/listenercbo/include -Iinclude -Iminkipc/libminkadaptor/include \
+        -Llib -lminkadaptor -lqcomtee -lqcbor
+)
 %{__cc} %{optflags} -std=c11 -Wall -Wextra -Werror \
     -o piano-wayland-transform %{SOURCE6} \
     $(pkg-config --cflags --libs wayland-client libsystemd)
@@ -83,6 +97,10 @@ install -Dm644 device/bluetooth/p81c-radio.json \
 install -Dm755 initramfs/usb-diag %{buildroot}%{_libexecdir}/piano/usb-diag
 install -Dm755 device/piano-thp/build/piano-thp-live \
     %{buildroot}%{_libexecdir}/piano/piano-thp-live
+install -Dm755 device/keyboard/auth/piano-keyboard-auth %{buildroot}%{_libexecdir}/piano-keyboard-auth
+install -Dm644 %{SOURCE10} %{buildroot}%{_prefix}/lib/piano-keyboard-auth/devauth.mbn
+install -Dm644 device/keyboard/auth/README.md %{buildroot}%{_docdir}/%{name}/keyboard-auth.md
+install -Dm644 device/keyboard/auth/lib/LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE.keyboard-auth
 
 # Upstream derives this file from initramfs/network.json at package time.
 python3 -c 'import json, sys; data = json.load(open("initramfs/network.json")); open(sys.argv[1], "w").write("".join(f"PIANO_{key.upper()}={value}\n" for key, value in data.items()))' \
@@ -176,15 +194,23 @@ sed -i \
     %{buildroot}%{_bindir}/piano-check
 
 %check
+auth_exec=$(sed -n 's/^ExecStart=//p' %{buildroot}%{_unitdir}/piano-keyboard-auth.service)
+test -f "%{buildroot}$auth_exec"
+test -x "%{buildroot}$auth_exec"
+test -s %{SOURCE10}
+cmp %{SOURCE10} %{buildroot}%{_prefix}/lib/piano-keyboard-auth/devauth.mbn
 python3 -B tools/test-piano-pen-radio.py
 python3 -B %{SOURCE9}
 
 %files
 %license LICENSE
+%license LICENSES/BSD-3-Clause-Clear.txt LICENSES/LicenseRef-Proprietary-Firmware.txt
+%license %{_licensedir}/%{name}/LICENSE.keyboard-auth
 %license %{_licensedir}/%{name}/LICENSE.wayland-transform
 %license %{_licensedir}/%{name}/MITNC-1.1.txt
 %license %{_licensedir}/%{name}/BSD-2-Clause-Patent.txt
 %doc NOTICE
+%doc %{_docdir}/%{name}/keyboard-auth.md
 %config(noreplace) /etc/security/limits.d/90-piano-gunyah.conf
 %config(noreplace) /etc/piano-network
 %config(noreplace) /etc/dracut.conf.d/90-piano.conf
@@ -203,6 +229,8 @@ python3 -B %{SOURCE9}
 %{_datadir}/piano/speaker-rotation
 %{_bindir}/piano-check
 %{_libexecdir}/piano
+%{_libexecdir}/piano-keyboard-auth
+%{_prefix}/lib/piano-keyboard-auth
 %{_prefix}/lib/piano
 %{_prefix}/sbin/piano-devmode
 %{_prefix}/sbin/piano-reboot-bootloader
@@ -227,7 +255,7 @@ python3 -B %{SOURCE9}
 %{_datadir}/polkit-1/actions/org.tablet.charge-behaviour.policy
 
 %post
-%systemd_post piano-debug-timeout.service piano-pen-radio.service piano-wlan-region.service tablet-charge-events.service tablet-charge-sample.timer
+%systemd_post piano-debug-timeout.service piano-pen-radio.service piano-keyboard-auth.service piano-wlan-region.service tablet-charge-events.service tablet-charge-sample.timer
 %systemd_user_post piano-speaker-rotation.service piano-wayland-transform.service
 if command -v systemctl >/dev/null 2>&1; then
     systemctl --global enable piano-speaker-rotation.service piano-wayland-transform.service >/dev/null 2>&1 || :
@@ -236,6 +264,15 @@ if command -v systemctl >/dev/null 2>&1; then
     systemctl disable --now piano-touch.service >/dev/null 2>&1 || :
     systemctl enable --now tablet-charge-events.service tablet-charge-sample.timer >/dev/null 2>&1 || :
     systemctl enable piano-wlan-region.service >/dev/null 2>&1 || :
+    if [ "$1" -eq 1 ]; then
+        systemctl enable piano-keyboard-auth.service >/dev/null 2>&1 || :
+    fi
+    # Recover enabled units that failed with 203/EXEC on the previous package.
+    if [ -c /dev/nanosic_auth ] && [ -c /dev/tee0 ] &&
+       systemctl is-enabled --quiet piano-keyboard-auth.service &&
+       { [ "$1" -eq 1 ] || systemctl is-failed --quiet piano-keyboard-auth.service; }; then
+        systemctl --no-block start piano-keyboard-auth.service || :
+    fi
 fi
 rm -f /etc/systemd/system/multi-user.target.wants/piano-debug.service
 if command -v udevadm >/dev/null 2>&1; then
@@ -250,7 +287,7 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %preun
-%systemd_preun piano-wlan-region.service tablet-charge-events.service tablet-charge-sample.timer
+%systemd_preun piano-keyboard-auth.service piano-wlan-region.service tablet-charge-events.service tablet-charge-sample.timer
 %systemd_user_preun piano-speaker-rotation.service piano-wayland-transform.service
 if [ "$1" -eq 0 ] && command -v systemctl >/dev/null 2>&1; then
     systemctl --global disable piano-speaker-rotation.service piano-wayland-transform.service >/dev/null 2>&1 || :
@@ -262,6 +299,11 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %changelog
+* Mon Dec 28 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-13
+- Build and install the keyboard cover daemon with its stock TEE application
+- Handle incomplete firmware reads and early TEE initialization failures
+- Start enabled keyboard authentication units that failed on a missing executable
+
 * Sat Dec 26 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-12
 - Wait for BlueZ connection and pairing operations before issuing another request
 - Keep InProgress and timeout responses out of the automatic retry loop
