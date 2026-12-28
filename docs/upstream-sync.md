@@ -12,8 +12,8 @@
 | 内核源码 | <https://github.com/yzddmr6/linux-sm8750> | 跟踪 `main` 分支；`kernel-sm8750.spec` 的 `KERNEL_COMMIT` 与上游 `kernel/source.json` 一致 |
 | Debian 载荷 | 上游 `apt` release | `APT_INRELEASE_SHA256` / `APT_PACKAGES_SHA256` 每次上游刷新索引后更新，keyring 固定在引入签名源时的 commit |
 | 内核配置 | `linux-image-<kernel_release>` deb | 只从 `/boot/config-*` 提取，禁止手工生成或沿用旧 ABI 的配置 |
-| iio-sensor-proxy | COPR `pocketblue:common` | 外部 RPM，本仓库不再构建；设备侧自行启用该源 |
-| libssc | [Terra](terrapkg.com) / COPR [pocketblue:common](https://copr.fedorainfracloud.org/coprs/pocketblue/common/) | iio-sensor-proxy 的运行时依赖，本仓库不打包 |
+| iio-sensor-proxy | 上游 `deps/sources.json` 与 `iio-sensor-proxy-ssc.spec` | 用固定提交生成 3.9 源码归档，校验 SHA-256 后应用 SSC 补丁 |
+| libssc | Codeberg 固定提交 | CI 先构建并安装本仓库的 `libssc` 和开发包，再构建传感器代理 |
 
 上游 `kernel/source.json` 的 `url` 字段可能仍带旧仓库名，实际以重定向后的
 `linux-sm8750` 为准。归档顶层目录为 `linux-sm8750-<commit>`，`%autosetup -n`
@@ -30,9 +30,9 @@
 - `piano-device-support`、`piano-camerad`、`piano-sensors`
   的 Debian 版本未变时，RPM 内容不变；但 workflow 会按新 tag 重新生成
   `piano-source-v<tag>.tar.gz`，所有引用该源的 spec 必须同步改 `Source` 名称。
-  `iio-sensor-proxy` 不再跟随上游源码树，改由 pocketblue:common 提供；它的
-  `libssc` 运行时依赖由 Terra（`repos.fyralabs.com/terra$releasever`）提供，
-  本仓库不打包。
+- 更新 `iio-sensor-proxy-ssc` 时核对上游依赖清单和 spec 的提交号。CI 用上游
+  `tools/fetch-deps.py` 获取 Git 对象，再用 `git archive` 和 `gzip -n` 生成源包。
+  归档顶层目录须与 spec 的 `%autosetup -n` 一致，避免按提交下载时目录名变化。
 - `device/`、`packaging/`、`tools/`、`firmware/` 中只有实际被 RPM 打包的文件变化时
   才需要 bump `Release` 并写 changelog。
 - `device/power/tuned` 在 Fedora 由 `piano-device-support/power/*.conf` 承载时，逐文件
@@ -73,8 +73,8 @@
 
 ## 用户态组件更新步骤
 
-1. 更新 workflow 的 `UPSTREAM_TAG`、`UPSTREAM_COMMIT`、APT 索引校验和，并把 8 个引用上游
-   源码树 spec 里的 `%global upstream_tag` 改成新 tag：`piano-camerad`、`piano-device-support`、
+1. 更新 workflow 的 `UPSTREAM_TAG`、`UPSTREAM_COMMIT`、APT 索引校验和，并把 9 个引用上游
+   源码树 spec 里的 `%global upstream_tag` 改成新 tag，包括 `iio-sensor-proxy-ssc`、`piano-camerad`、`piano-device-support`、
    `piano-sensors`、`piano-switch-boot`、`piano-switch-slot`、`qcom-npu`、
    `piano-vm`（写 `SourceN: piano-source-%{upstream_tag}.tar.gz`）和
    `xiaomi-piano-firmware`（写 `Source0: piano-firmware-%{upstream_tag}.tar.gz`）。workflow
