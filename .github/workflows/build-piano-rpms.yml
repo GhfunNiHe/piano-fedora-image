@@ -128,7 +128,7 @@ jobs:
             packaging/piano-ubuntu-desktop \
             packaging/piano-iio-sensor-proxy packaging/piano-sensors \
             packaging/piano-crosvm packaging/piano-vm \
-            firmware/README.md firmware/sensors tools/piano-camera-test.py \
+            firmware/README.md firmware/sensors tools/piano-camera-test.py tools/test-piano-pen-radio.py \
             tools/crosvm.lock.json docs/VIRTUALIZATION.md \
             docs/VIRTUALIZATION.zh-CN.md \
             tools/build-persistent-boot.py tools/initramfs_archive.py \
@@ -349,6 +349,7 @@ jobs:
               "$HOME/rpmbuild/SOURCES/piano-vm-${patchfile##*/}"
           done
           install -m0644 piano-device-support/0*.patch \
+            piano-device-support/MITNC-1.1.txt piano-device-support/test-pen-pairing.py \
             "$HOME/rpmbuild/SOURCES/"
           install -m0644 piano-device-support/thp/piano-csot-thp-calibration.json \
             "$HOME/rpmbuild/SOURCES/piano-csot-thp-calibration.json"

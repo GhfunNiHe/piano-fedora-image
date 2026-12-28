@@ -1,9 +1,31 @@
+Fedora docked pen pairing changes for v1.6.7
+Copyright (c) 2026 GhfunNiHe
+SPDX-License-Identifier: LicenseRef-MITNC-1.1
+Fedora pairing changes are licensed under MITNC-1.1 or later.
+Upstream code retains its original licenses.
+
 --- a/device/bluetooth/piano-pen-radio.py
 +++ b/device/bluetooth/piano-pen-radio.py
-@@ -180,6 +180,19 @@
+@@ -1,5 +1,6 @@
+ #!/usr/bin/env python3
+ # SPDX-License-Identifier: BSD-2-Clause-Patent
++# Fedora pairing changes: Copyright (c) 2026 GhfunNiHe, MITNC-1.1 or later.
+ """Event-driven P81C radio initialization; no touch processing or polling."""
+ import argparse
+ import fcntl
+@@ -16,6 +17,8 @@
+ DEVICE = 'org.bluez.Device1'
+ ADAPTER = 'org.bluez.Adapter1'
+ GATT = 'org.bluez.GattCharacteristic1'
++# Allow the controller to finish LE setup and BlueZ's 120-second bonding timeout.
++LINK_TIMEOUT = {'Connect': 60, 'Pair': 130}
+
+ def profile(path):
+     data = json.loads(path.read_text())
+@@ -180,6 +183,19 @@
      return docked is True and bool(address) and not device.get('Paired') and not attempted
- 
- 
+
+
 +def hid_has_empty_id(address):
 +    identities = set()
 +    for uevent in Path('/sys/bus/hid/devices').glob('0005:*/uevent'):
@@ -20,16 +42,20 @@
  class Controller:
      def __init__(self, p):
          from gi.repository import Gio, GLib
-@@ -198,6 +211,8 @@
+@@ -197,7 +213,11 @@
+         self.scan_adapter = None
          self.scan_busy = self.scan_owned = self.scan_wanted = self.scanned = False
          self.scan_timer = None
-         self.pair_attempted = self.connect_attempted = False
+-        self.pair_attempted = self.connect_attempted = False
++        self.pending = self.retry_timer = None
++        self.waiting_link = self.wait_timer = None
++        self.failures = 0
 +        self.failed_bonds = set()
 +        self.repairing = self.bond_repair_attempted = self.hid_retry_attempted = False
          self.agent_ready = self.agent_pending = False
          self.target = self.session_path = self.notify_path = None
          self.session = None
-@@ -209,6 +224,8 @@
+@@ -209,6 +229,8 @@
              None, None, Gio.DBusSignalFlags.NONE, self.objects_changed)
          self.bus.signal_subscribe('org.bluez', 'org.freedesktop.DBus.Properties', 'PropertiesChanged',
              None, None, Gio.DBusSignalFlags.NONE, self.properties_changed)
@@ -38,10 +64,10 @@
          self.bus.signal_subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
              '/org/freedesktop/DBus', 'org.bluez', Gio.DBusSignalFlags.NONE, self.owner_changed)
          self.bus.signal_subscribe('org.freedesktop.login1', 'org.freedesktop.login1.Manager',
-@@ -221,14 +238,16 @@
+@@ -221,14 +243,16 @@
          self.refresh_address()
          self.query()
- 
+
 -    def call(self, path, interface, method, args=None, done=None, timeout=5000):
 +    def call(self, path, interface, method, args=None, done=None, timeout=5000, log_error=False):
          generation = self.generation
@@ -50,44 +76,67 @@
                  reply = connection.call_finish(result)
                  success = True
 -            except self.GLib.Error:
+-                reply, success = None, False
 +            except self.GLib.Error as error:
-                 reply, success = None, False
++                reply, success = error, False
 +                if log_error and generation == self.generation and not self.stopping:
 +                    print(f'pen-radio: {method}: {error.message}', flush=True)
              if done and generation == self.generation and not self.stopping:
                  done(reply, success)
          self.bus.call('org.bluez', path, interface, method, args, None,
-@@ -246,6 +265,8 @@
+@@ -243,10 +267,14 @@
+
+     def owner_changed(self, _bus, _sender, _path, _iface, _member, args, _data=None):
+         self.generation += 1
++        self.pending = None
          self.close_session()
-         self.stop_scan()
+-        self.stop_scan()
++        self.reset_attempts()
++        self.clear_scan()
          self.objects.clear()
+-        self.scan_owned = self.scan_busy = False
 +        self.failed_bonds.clear()
++        self.clear_wait()
 +        self.repairing = False
-         self.scan_owned = self.scan_busy = False
          self.agent_ready = self.agent_pending = False
          self.failed_path = None
-@@ -259,6 +280,8 @@
+         if args.unpack()[2]:
+@@ -259,6 +287,12 @@
          elif member == 'InterfacesRemoved':
              for interface in interfaces:
                  self.objects.get(path, {}).pop(interface, None)
 +            if DEVICE in interfaces:
 +                self.failed_bonds.discard(path)
++                if path == self.target:
++                    self.pending = None
++                    self.clear_wait()
++                    self.scanned = False
          self.reconcile()
- 
+
      def properties_changed(self, _bus, _sender, path, _iface, _member, args, _data=None):
-@@ -270,10 +293,29 @@
+@@ -270,9 +304,38 @@
          if interface == GATT and path == self.notify_path and self.session and 'Value' in changed:
              self.session.notification(bytes(changed['Value']))
          elif interface in (DEVICE, ADAPTER):
 -            if interface == DEVICE and changed.get('Connected') is False:
 -                self.failed_path = None
++            if interface == ADAPTER and 'Powered' in changed:
++                self.reset_attempts()
++                if not changed['Powered']:
++                    if self.scan_adapter == path:
++                        self.clear_scan()
++                    if self.objects.get(self.target, {}).get(DEVICE, {}).get('Adapter') == path:
++                        self.pending = None
++                        self.clear_wait()
 +            if interface == DEVICE:
 +                if changed.get('Connected') is False:
 +                    self.failed_path = None
++                    if self.waiting_link and path == self.waiting_link[1]:
++                        self.clear_wait()
 +                if changed.get('ServicesResolved') is True:
 +                    self.failed_bonds.discard(path)
              self.reconcile()
- 
++
 +    def disconnected(self, _bus, _sender, path, _iface, _member, args, _data=None):
 +        reason, _message = args.unpack()
 +        device = self.objects.get(path, {}).get(DEVICE, {})
@@ -103,27 +152,226 @@
 +            self.query()
 +
 +        self.call(path, interface, method, args, done=completed, timeout=15000, log_error=True)
-+
+
      def open_dock(self):
          if self.dock_fd is not None:
-             return
-@@ -300,6 +342,7 @@
-             if address is not None:
-                 if address != self.address:
-                     self.scanned = self.pair_attempted = self.connect_attempted = False
-+                    self.bond_repair_attempted = self.hid_retry_attempted = False
-                     self.failed_path = None
+@@ -293,22 +356,41 @@
+                     os.close(self.dock_fd)
+                     self.dock_fd = None
+
++    def cancel_retry(self):
++        if self.retry_timer is not None:
++            self.GLib.source_remove(self.retry_timer)
++            self.retry_timer = None
++
++    def reset_attempts(self):
++        self.cancel_retry()
++        self.failures = 0
++        self.scanned = False
++        self.failed_path = None
++        # Redocking does not cancel an outstanding BlueZ operation.
++        if self.wait_timer is None:
++            self.waiting_link = None
++
+     def refresh_address(self):
+         if self.docked is True:
+             address = magnetic_address()
++            if address != self.address or not self.dock_verified:
++                self.reset_attempts()
++                self.bond_repair_attempted = self.hid_retry_attempted = False
++                if address and address != self.address:
++                    self.pending = None
++                    self.clear_wait()
+             self.dock_verified = address is not None
+-            if address is not None:
+-                if address != self.address:
+-                    self.scanned = self.pair_attempted = self.connect_attempted = False
+-                    self.failed_path = None
++            if address is None:
++                self.stop_scan()
++            else:
                  self.address = address
- 
-@@ -308,6 +351,7 @@
+
+     def set_dock(self, value):
+         if value != self.docked:
              self.docked = value
              self.dock_verified = False
-             self.scanned = self.pair_attempted = self.connect_attempted = False
+-            self.scanned = self.pair_attempted = self.connect_attempted = False
+-            self.failed_path = None
++            self.reset_attempts()
 +            self.bond_repair_attempted = self.hid_retry_attempted = False
-             self.failed_path = None
          if value is not True:
              self.stop_scan()
-@@ -486,15 +530,41 @@
+
+@@ -360,31 +442,57 @@
+     def sleep_changed(self, _bus, _sender, _path, _iface, _member, args, _data=None):
+         self.sleeping = bool(args.unpack()[0])
+         self.active = False if self.sleeping else screen_on()
++        self.reset_attempts()
+         if self.sleeping:
+             self.stop_scan()
++        else:
++            self.refresh_address()
+         self.reconcile()
++
++    def clear_scan(self):
++        if self.scan_timer is not None:
++            self.GLib.source_remove(self.scan_timer)
++            self.scan_timer = None
++        self.scan_adapter = None
++        self.scan_busy = self.scan_owned = self.scan_wanted = False
++
++    def finish_scan(self):
++        self.clear_scan()
++        if self.resume_after_scan:
++            self.reconcile()
+
+     def start_scan(self, adapter):
+         if self.scan_busy or self.scan_owned:
+-            return
++            if not self.scan_wanted:
++                self.resume_after_scan = True
++            return
++        self.resume_after_scan = False
+         self.scanned = self.scan_wanted = self.scan_busy = True
+         self.scan_adapter = adapter
++
+         def started(_reply, success):
++            if self.scan_adapter != adapter:
++                return
+             self.scan_busy = False
+             self.scan_owned = success
+             if success:
+                 self.scan_timer = self.GLib.timeout_add_seconds(30, self.stop_scan)
+                 if not self.scan_wanted:
+                     self.stop_scan()
++            else:
++                self.finish_scan()
++
+         def filtered(_reply, success):
++            if self.scan_adapter != adapter:
++                return
+             if not success or not self.scan_wanted:
+-                self.scan_busy = False
+-                return
+-            self.call(adapter, ADAPTER, 'StartDiscovery', done=started)
++                self.finish_scan()
++                return
++            self.call(adapter, ADAPTER, 'StartDiscovery', done=started, log_error=True)
+         self.call(adapter, ADAPTER, 'SetDiscoveryFilter', self.GLib.Variant('(a{sv})', ({
+             'Transport': self.GLib.Variant('s', 'le'),
+             'DuplicateData': self.GLib.Variant('b', False),
+-        },)), done=filtered)
++        },)), done=filtered, log_error=True)
+
+     def stop_scan(self):
+         self.scan_wanted = False
+@@ -393,12 +501,89 @@
+             self.scan_timer = None
+         if self.scan_owned and not self.scan_busy:
+             self.scan_busy = True
+-            def stopped(_reply, _success):
+-                self.scan_owned = self.scan_busy = False
+-                self.scan_adapter = None
+-            # BlueZ discovery ownership is per D-Bus connection.
+-            self.call(self.scan_adapter, ADAPTER, 'StopDiscovery', done=stopped)
++            adapter = self.scan_adapter
++
++            def stopped(_reply, success):
++                if self.scan_adapter != adapter:
++                    return
++                self.finish_scan()
++            # Stop only this D-Bus connection's discovery session.
++            self.call(adapter, ADAPTER, 'StopDiscovery', done=stopped, log_error=True)
+         return False
++
++    def retry_link(self):
++        self.retry_timer = None
++        self.scanned = False
++        self.refresh_address()
++        self.reconcile()
++        return False
++
++    def clear_wait(self):
++        if self.wait_timer is not None:
++            self.GLib.source_remove(self.wait_timer)
++            self.wait_timer = None
++        self.waiting_link = None
++
++    def wait_for_link(self, method, path, busy):
++        # A D-Bus timeout does not cancel the operation in bluetoothd.
++        self.waiting_link = (method, path, busy)
++
++        def expired():
++            self.wait_timer = None
++            print(f'pen-radio: no {method} confirmation from BlueZ, reattach the pen to retry',
++                  flush=True)
++            self.query()
++            return False
++
++        self.wait_timer = self.GLib.timeout_add_seconds(LINK_TIMEOUT[method], expired)
++        self.query()
++
++    @staticmethod
++    def link_ready(method, device, busy):
++        if method == 'Pair':
++            return device.get('Paired') or device.get('Bonded')
++        # Only an actual Connect reply lets us proceed before service discovery.
++        return device.get('Connected') and (not busy or device.get('ServicesResolved'))
++
++    def request_link(self, method):
++        target = self.target
++        self.pending = token = (method, target)
++
++        def completed(reply, success):
++            if self.pending is not token:
++                return
++            self.pending = None
++            device = self.objects.get(target, {}).get(DEVICE, {})
++            if target != self.target or not device:
++                self.reconcile()
++                return
++            remote = self.Gio.DBusError.get_remote_error(reply) if not success and reply is not None else None
++            busy = (remote in ('org.bluez.Error.InProgress', 'org.bluez.Error.AlreadyExists',
++                               'org.freedesktop.DBus.Error.NoReply') or
++                    (not success and reply is not None and
++                     reply.matches(self.Gio.io_error_quark(), self.Gio.IOErrorEnum.TIMED_OUT)))
++            if (self.link_ready(method, device, not success) or
++                    (target in self.failed_bonds and not device.get('Connected') and
++                     device.get('Bonded') and not self.bond_repair_attempted)):
++                self.reconcile()
++                return
++            if success or busy:
++                if busy:
++                    print(f'pen-radio: {method} pending in BlueZ, waiting for device state', flush=True)
++                self.wait_for_link(method, target, busy)
++                return
++            if (self.sleeping or self.docked is not True or not self.dock_verified or
++                    magnetic_address() != self.address):
++                return
++            self.failures += 1
++            if reply is not None:
++                print(f'pen-radio: {method} failed ({self.failures}/3): {reply.message}', flush=True)
++            if self.failures < 3:
++                self.retry_timer = self.GLib.timeout_add_seconds(5, self.retry_link)
++            else:
++                print('pen-radio: connection attempts exhausted, reattach the pen to retry', flush=True)
++
++        self.call(target, DEVICE, method, done=completed, timeout=LINK_TIMEOUT[method] * 1000)
+
+     def prepare_agent(self):
+         if self.agent_pending or self.agent_ready:
+@@ -425,7 +610,8 @@
+     def agent_call(self, _bus, sender, _path, _iface, method, args, invocation):
+         values = args.unpack()
+         allowed = method in ('Release', 'Cancel') or (
+-            self.docked is True and self.dock_verified and values and values[0] == self.target and
++            not self.sleeping and self.docked is True and self.dock_verified and
++            values and values[0] == self.target and magnetic_address() == self.address and
+             self.objects.get(self.target, {}).get(DEVICE, {}).get('Address', '').upper() == self.address)
+         if allowed:
+             invocation.return_value(None)
+@@ -486,33 +672,74 @@
              if self.session:
                  self.session.update(self.docked, False)
              return
@@ -134,25 +382,33 @@
 +        adapter = self.objects.get(device.get('Adapter'), {}).get(ADAPTER, {})
 +        if docked and self.target and not adapter.get('Powered'):
 +            return
++        if docked and self.pending:
++            return
++        if docked and self.waiting_link:
++            method, path, busy = self.waiting_link
++            if (path == self.target and not self.link_ready(method, device, busy) and
++                    not (path in self.failed_bonds and not device.get('Connected'))):
++                return
++            self.clear_wait()
 +        if (docked and not device.get('Connected') and device.get('Bonded')
 +                and self.target in self.failed_bonds and not self.bond_repair_attempted
 +                and magnetic_address() == self.address):
 +            self.bond_repair_attempted = True
-+            self.scanned = self.pair_attempted = self.connect_attempted = False
++            self.reset_attempts()
 +            print('pen-radio: renewing the docked pen bond after authentication failure', flush=True)
 +            self.repair(device['Adapter'], ADAPTER, 'RemoveDevice',
 +                        self.GLib.Variant('(o)', (self.target,)))
 +            return
 +
 +        # A newly rediscovered pen can resolve GATT before it is paired.
-+        needs_bond = docked and self.bond_repair_attempted and not device.get('Paired')
-+        if connected and not needs_bond:
++        if connected and (not docked or device.get('Paired')):
++            self.cancel_retry()
++            self.failures = 0
              self.stop_scan()
 +            if (docked and device.get('Bonded') and not self.hid_retry_attempted
 +                    and re.fullmatch(r'bluetooth:v0022p4d80d[0-9a-f]{4}', device.get('Modalias', ''), re.I)
 +                    and hid_has_empty_id(self.address) and magnetic_address() == self.address):
 +                self.hid_retry_attempted = True
-+                self.connect_attempted = False
 +                print('pen-radio: reconnecting the M80p after an empty HID identity', flush=True)
 +                self.repair(self.target, DEVICE, 'Disconnect')
 +                return
@@ -163,10 +419,50 @@
                      self.session.update(self.docked, self.active)
              return
 -        if self.docked is not True or not self.address or not self.dock_verified:
-+        if not docked:
-             return
-         if self.target and not device.get('Paired') and not self.pair_attempted:
-             if not self.agent_ready:
+-            return
+-        if self.target and not device.get('Paired') and not self.pair_attempted:
+-            if not self.agent_ready:
+-                self.prepare_agent()
+-            else:
+-                self.pair_attempted = True
+-                self.call(self.target, DEVICE, 'Pair', timeout=35000)
+-        elif self.target and device.get('Paired') and not self.connect_attempted:
+-            self.connect_attempted = True
+-            self.call(self.target, DEVICE, 'Connect', timeout=30000)
+-        if scan_allowed(self.docked, self.address, device, self.scanned):
+-            adapters = [path for path, items in self.objects.items() if items.get(ADAPTER, {}).get('Powered')]
+-            if adapters:
+-                self.start_scan(sorted(adapters)[0])
+-        elif device.get('Paired'):
++        if not docked or self.retry_timer is not None or self.failures >= 3:
++            return
++        if not self.target:
++            if scan_allowed(self.docked, self.address, device, self.scanned):
++                adapters = [path for path, items in self.objects.items() if items.get(ADAPTER, {}).get('Powered')]
++                if adapters:
++                    self.start_scan(sorted(adapters)[0])
++            return
++        # Re-evaluate the current device after discovery has actually stopped.
++        if self.scan_busy or self.scan_owned:
++            self.resume_after_scan = True
+             self.stop_scan()
++            return
++        if magnetic_address() != self.address:
++            return
++        needs_pairing = not device.get('Paired') and not device.get('Bonded')
++        if needs_pairing and not self.agent_ready:
++            self.prepare_agent()
++        elif not device.get('Connected'):
++            self.request_link('Connect')
++        elif needs_pairing:
++            self.request_link('Pair')
+
+     def stop(self):
++        self.cancel_retry()
++        self.clear_wait()
+         self.close_session()
+         self.stop_scan()
+         self.stopping = True
 --- a/packaging/piano-device-support/usr/lib/udev/rules.d/72-piano-pen.rules
 +++ b/packaging/piano-device-support/usr/lib/udev/rules.d/72-piano-pen.rules
 @@ -2,3 +2,4 @@

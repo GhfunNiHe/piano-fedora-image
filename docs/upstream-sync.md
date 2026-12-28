@@ -91,10 +91,23 @@
 
    | 补丁 | 内容 |
    | --- | --- |
-   | `0001-pen-docked-bond-recovery` | M80p 笔座蓝牙 bond 失效后自动重配、空 HID 身份重连 |
+   | `0001-pen-docked-bond-recovery` | 磁吸笔先停止扫描再连接和配对，超时保留绑定，认证失败后按需重配，M80p 的 HID 身份为空时重连一次 |
    | `0002-pipewire-enable-the-speaker-upmix` | 两份 up-mix 配置补上 `channelmix.upmix = true` |
    | `0003-speaker-rotation-follow-wayland` | 扬声器服务等待 Wayland 方向服务就绪，PipeWire 断开后自动重启 |
    | `0004-dracut-resolve-the-fedora-busybox` | dracut 用发行版 BusyBox，`inst_binary` 带出依赖库 |
+
+   同步笔服务时，确认重新磁吸不会丢弃仍在等待回包的请求。即使 BlueZ 已报告
+   `Connected=true`，也要等 `Connect` 成功回包后再发起 `Pair`。遇到 `InProgress` 或
+   D-Bus 超时，服务查询设备状态并等待后续通知，保留绑定且不计入失败次数。
+   只有明确失败才按 5 秒间隔重试，每轮最多尝试 3 次。若日志提示重新磁吸，
+   取下笔再吸回可开始新一轮。实机验证时检查蓝牙绑定和笔输入设备，并用笔实际书写。
+   在缺少上述蓝牙连接清理补丁的内核上，若反复收到笔的可连接广播却没有建立连接的
+   HCI 命令，可在确认其他蓝牙设备允许短暂断开后，关闭再开启蓝牙，重新吸附笔。
+
+   更新笔服务时，保留上游的 BSD-2-Clause-Patent 声明。Fedora 的配对改动采用 MITNC-1.1
+   或后续版本。构建流程将许可全文和 `test-pen-pairing.py` 放入 RPM 的 `SOURCES`，
+   `%check` 在应用补丁后的源码树里运行上游的 `tools/test-piano-pen-radio.py` 和
+   Fedora 的配对测试，验证扫描、配对时序和错误恢复。
 
    Fedora 单独维护扬声器脚本、方向服务和两份 OTA 触控校准 JSON。workflow 把
    `piano-device-support/audio/speaker-rotation/` 下的 Python 脚本、C 源码和用户服务

@@ -3,9 +3,9 @@
 
 Name:           piano-device-support
 Version:        1.6.7
-Release:        3%{?dist}
+Release:        12%{?dist}
 Summary:        Piano platform, touchscreen and user-space device support
-License:        MIT AND BSD-3-Clause AND BSD-2-Clause-Patent AND GPL-2.0-only AND Apache-2.0
+License:        MIT AND BSD-3-Clause AND BSD-2-Clause-Patent AND GPL-2.0-only AND Apache-2.0 AND LicenseRef-MITNC-1.1
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
 ExclusiveArch:  aarch64
 Source0:        piano-source-%{upstream_tag}.tar.gz
@@ -19,6 +19,9 @@ Source4:        piano-thp-calibration
 Source5:        10-piano-thp-calibration.conf
 Source6:        piano-wayland-transform.c
 Source7:        piano-wayland-transform.service
+# Fedora pairing changes only. See Patch0001 for attribution and scope.
+Source8:        MITNC-1.1.txt
+Source9:        test-pen-pairing.py
 # Fedora carries local fixes as patches; the tree itself stays unmodified.
 Patch0001:      0001-pen-docked-bond-recovery.patch
 Patch0002:      0002-pipewire-enable-the-speaker-upmix.patch
@@ -144,6 +147,8 @@ install -Dm755 piano-wayland-transform \
     %{buildroot}%{_libexecdir}/piano/wayland-transform
 install -Dm644 %{SOURCE7} %{buildroot}%{_userunitdir}/piano-wayland-transform.service
 install -Dm644 device/camera/LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE.wayland-transform
+install -Dm644 %{SOURCE8} %{buildroot}%{_licensedir}/%{name}/MITNC-1.1.txt
+install -Dm644 LICENSES/BSD-2-Clause-Patent.txt %{buildroot}%{_licensedir}/%{name}/BSD-2-Clause-Patent.txt
 install -Dm644 packaging/piano-ubuntu-desktop/usr/share/piano/speaker-rotation/config.json \
     %{buildroot}%{_datadir}/piano/speaker-rotation/config.json
 install -Dm644 \
@@ -170,9 +175,15 @@ sed -i \
     -e "/add('SKIP', 'Boot slot and image sets'/,+2d" \
     %{buildroot}%{_bindir}/piano-check
 
+%check
+python3 -B tools/test-piano-pen-radio.py
+python3 -B %{SOURCE9}
+
 %files
 %license LICENSE
 %license %{_licensedir}/%{name}/LICENSE.wayland-transform
+%license %{_licensedir}/%{name}/MITNC-1.1.txt
+%license %{_licensedir}/%{name}/BSD-2-Clause-Patent.txt
 %doc NOTICE
 %config(noreplace) /etc/security/limits.d/90-piano-gunyah.conf
 %config(noreplace) /etc/piano-network
@@ -251,6 +262,15 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %changelog
+* Sat Dec 26 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-12
+- Wait for BlueZ connection and pairing operations before issuing another request
+- Keep InProgress and timeout responses out of the automatic retry loop
+- Cover redocking and delayed properties with asynchronous pairing tests
+
+* Sat Dec 26 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-11
+- Serialize discovery, connection and pairing for the docked pen on v1.6.7
+- Preserve bonds on timeout and test recovery against the patched service
+
 * Fri Dec 25 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-3
 - Share the Wayland display transform with the speakers and cameras across desktops
 - Update mixer gains on rotation and when PipeWire replaces the filter node
