@@ -1,7 +1,7 @@
 Fedora docked pen pairing changes for v1.6.7
 Copyright (c) 2026 GhfunNiHe
 SPDX-License-Identifier: LicenseRef-MITNC-1.1
-Fedora pairing changes are licensed under MITNC-1.1 or later.
+Fedora pairing changes are licensed under MITNC-1.1.
 Upstream code retains its original licenses.
 
 --- a/device/bluetooth/piano-pen-radio.py
@@ -9,7 +9,7 @@ Upstream code retains its original licenses.
 @@ -1,5 +1,6 @@
  #!/usr/bin/env python3
  # SPDX-License-Identifier: BSD-2-Clause-Patent
-+# Fedora pairing changes: Copyright (c) 2026 GhfunNiHe, MITNC-1.1 or later.
++# Fedora pairing changes: Copyright (c) 2026 GhfunNiHe, MITNC-1.1.
  """Event-driven P81C radio initialization; no touch processing or polling."""
  import argparse
  import fcntl

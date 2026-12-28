@@ -3,7 +3,7 @@
 
 Name:           piano-device-support
 Version:        1.6.7
-Release:        13%{?dist}
+Release:        14%{?dist}
 Summary:        Piano platform, touchscreen and user-space device support
 License:        MIT AND BSD-3-Clause AND BSD-3-Clause-Clear AND BSD-2-Clause-Patent AND GPL-2.0-only AND Apache-2.0 AND LicenseRef-MITNC-1.1 AND LicenseRef-Proprietary-Firmware
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
@@ -299,6 +299,9 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %changelog
+* Mon Dec 28 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-14
+- Limit the Fedora pen pairing changes and tests to MITNC-1.1
+
 * Mon Dec 28 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-13
 - Build and install the keyboard cover daemon with its stock TEE application
 - Handle incomplete firmware reads and early TEE initialization failures

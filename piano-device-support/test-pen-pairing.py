@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-MITNC-1.1
-# Copyright (c) 2026 GhfunNiHe. Licensed under MITNC-1.1 or later.
+# Copyright (c) 2026 GhfunNiHe. Licensed under MITNC-1.1.
 """Exercise the patched Fedora controller with asynchronous BlueZ replies."""
 import importlib.util
 from pathlib import Path

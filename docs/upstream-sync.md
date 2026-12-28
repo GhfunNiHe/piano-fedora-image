@@ -114,8 +114,8 @@
    在缺少上述蓝牙连接清理补丁的内核上，若反复收到笔的可连接广播却没有建立连接的
    HCI 命令，可在确认其他蓝牙设备允许短暂断开后，关闭再开启蓝牙，重新吸附笔。
 
-   更新笔服务时，保留上游的 BSD-2-Clause-Patent 声明。Fedora 的配对改动采用 MITNC-1.1
-   或后续版本。构建流程将许可全文和 `test-pen-pairing.py` 放入 RPM 的 `SOURCES`，
+   更新笔服务时，保留上游的 BSD-2-Clause-Patent 声明。Fedora 的配对改动仅采用 MITNC-1.1。
+   构建流程将许可全文和 `test-pen-pairing.py` 放入 RPM 的 `SOURCES`，
    `%check` 在应用补丁后的源码树里运行上游的 `tools/test-piano-pen-radio.py` 和
    Fedora 的配对测试，验证扫描、配对时序和错误恢复。
 
