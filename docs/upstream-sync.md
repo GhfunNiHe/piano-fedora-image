@@ -92,7 +92,7 @@
    | --- | --- |
    | `0001-pen-docked-bond-recovery` | 磁吸笔先停止扫描再连接和配对，超时保留绑定，认证失败后按需重配，M80p 的 HID 身份为空时重连一次 |
    | `0002-pipewire-enable-the-speaker-upmix` | 两份 up-mix 配置补上 `channelmix.upmix = true` |
-   | `0003-speaker-rotation-follow-wayland` | 扬声器服务等待 Wayland 方向服务就绪，PipeWire 断开后自动重启 |
+   | `0003-speaker-rotation-follow-wayland` | 用户单元在图形会话和方向服务就绪后启动原生 PipeWire 扬声器程序，断线退出后自动重启 |
    | `0004-dracut-resolve-the-fedora-busybox` | dracut 用发行版 BusyBox，`inst_binary` 带出依赖库 |
    | `0006-keyboard-auth-handle-startup-errors` | 键盘认证程序拒绝空文件和未读完的固件，初始化失败时只释放已创建的对象 |
 
@@ -119,28 +119,46 @@
    `%check` 在应用补丁后的源码树里运行上游的 `tools/test-piano-pen-radio.py` 和
    Fedora 的配对测试，验证扫描、配对时序和错误恢复。
 
-   Fedora 单独维护扬声器脚本、方向服务和两份 OTA 触控校准 JSON。workflow 把
-   `piano-device-support/audio/speaker-rotation/` 下的 Python 脚本、C 源码和用户服务
-   暂存到 RPM `SOURCES`，分别对应 `Source1`、`Source6`、`Source7`。更新上游时核对
-   `config.json` 的声道顺序和混音节点名，按新源码重新生成补丁。
+   屏幕方向、扬声器路由和相机节点刷新参考
+   [marble-device-support 的 4af31fd](https://github.com/GhfunNiHe/marble-device-support/commit/4af31fdd0fdc146b603a6c3d2ba1fca18686d62f)。
+   workflow 将 `piano-device-support/audio/speaker-rotation/` 下的文件暂存到 RPM
+   `SOURCES`。扬声器程序和相机守护进程分别编入同一份 `piano-rotation.c` 和
+   `piano-rotation.h`。更新共享客户端时同时构建 `piano-device-support` 和 `piano-camerad`。
+
+   Wayland 方向服务及其用户单元、共享客户端和原生扬声器程序使用 MITNC-1.1。
+   两个 RPM 都通过 `%license` 安装 `piano-device-support/MITNC-1.1.txt`。
+   `LICENSE.wayland-transform` 保留最初移植的 Marble 监听器（`13a502a`）的 MIT 声明。
+   相机旋转补丁和 WirePlumber 脚本沿用 MIT。
 
    两个用户服务随 `graphical-session.target` 启停。使用非默认 Wayland 套接字的会话需要把
-   `WAYLAND_DISPLAY` 导入 systemd 用户环境。方向服务移植自
-   [marble-device-support 的 Wayland 监听器](https://github.com/GhfunNiHe/marble-device-support/blob/13a502ae5617f3eecf4e2f2b891dd9bae2c8b754/camera/marble-camera-rotation.c)。
+   `WAYLAND_DISPLAY` 导入 systemd 用户环境。
    `piano-wayland-transform.service` 从 `wl_output.geometry` 读取实际显示方向，优先选择
    `DSI-` 内屏，只有一个输出时使用该输出。客户端连接 `$XDG_RUNTIME_DIR/piano-rotation/transform`
-   后立即收到一个方向字节（0–3），之后按变化推送。扬声器服务按方向和 PipeWire 节点身份
-   更新四路增益。相机守护进程通过 logind 查找 `seat0` 的活动用户并核对套接字对端 UID。
+   后立即收到一个方向字节（0–3），之后按变化推送。共享客户端核对套接字对端 UID。
+   扬声器服务使用当前用户的 UID，相机守护进程通过 logind 查找 `seat0` 的活动用户。
    方向服务断开时两者回到 Piano 默认横屏，重连后读取当前方向。
+
+   `piano-speaker-rotation.service` 直接在 `alsa_output.platform-sound.HiFi__Speaker__sink`
+   的 `audioconvert.filter-graph.100` 中重排 FL、FR、RL、RR 四个声道。回到默认横屏、
+   方向服务断开或正常停止扬声器服务时，只清除这个图。同步上游时，用
+   `packaging/piano-ubuntu-desktop/usr/share/piano/speaker-rotation/config.json` 的 `routes`
+   核对四个方向的声道顺序。保留 PipeWire 原生客户端和 PulseAudio 客户端的两份立体声上混配置。
+   从虚拟输出方案升级后，重新登录图形会话或重启系统，让 PipeWire 卸载旧虚拟输出，
+   并让 WirePlumber 加载相机脚本。
 
    同步 `piano-camerad` 时按以下行为复核 Fedora 补丁：
 
-   - `0002` 参考 marble 的 `0b1802d`。前后摄像头的 ISP 输出为 1920×1440 NV12，前置与后置
-     旋转方向相反。Wayland 的 90 度变换为逆时针，libyuv 的 kRotate90 为顺时针，后置摄像头
-     因此使用反向角度，前置摄像头使用屏幕角度。空闲时回环节点随横竖屏交换宽高。采集中按已协商的尺寸等比加边，
+   - `0002` 的画面旋转参考 Marble 的 `0b1802d`。前后摄像头的 ISP 输出为 1920×1440 NV12。
+     Wayland 的 90 度变换为逆时针，libyuv 的 `kRotate90` 为顺时针，因此 Piano 前后摄像头
+     都使用反向角度。空闲时回环节点随横竖屏交换宽高。采集中按已协商的尺寸等比加边，
      关闭再打开相机即可使用新尺寸。GTK 预览读取实际尺寸，照片按拍摄方向使用完整分辨率。
-   - `0003` 参考 marble 的 `adc6c30`。对 `video40`、`video41` 的 Piano 相机节点关闭
-     `node.cache-params`，让 PipeWire 客户端重新枚举当前格式。
+     改尺寸时先打开新的回环设备描述符，再关闭旧描述符，避免最后一个读者关闭时释放缓冲区。
+     守护进程在每个镜头首次进入采集模式时向 udev 发送一次 `change` 以授予访问权限。
+     此后即使改尺寸失败后重试，也只用 `O_TRUNC` 打开并关闭 sysfs 的 `uevent` 属性，
+     避免重复探测 V4L2 设备触发 WirePlumber 死锁。
+   - `0003` 的 `piano-camera.lua` 监听上述文件变化，只在后摄 `/dev/video40` 或前摄
+     `/dev/video41` 空闲时重新发布对应的 PipeWire 节点。验证时边播放边转屏，确认
+     `wpctl status` 和 `pactl info` 能返回、播放流仍能创建，关掉取景后再检查两个镜头的尺寸。
    - `0004` 处理快速重开时 `STREAMON` 成功却收不到首帧的情况。仍有应用读取时重试该路采集，
      保留应用已协商的回环格式。
 

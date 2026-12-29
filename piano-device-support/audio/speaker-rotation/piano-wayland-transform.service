@@ -1,6 +1,10 @@
+# SPDX-FileCopyrightText: 2026 GhfunNiHe
+# SPDX-License-Identifier: LicenseRef-MITNC-1.1
+# Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to MITNC-1.1.txt
 [Unit]
 Description=Follow the tablet display orientation on Wayland
 PartOf=graphical-session.target
+After=graphical-session.target
 
 [Service]
 Type=notify

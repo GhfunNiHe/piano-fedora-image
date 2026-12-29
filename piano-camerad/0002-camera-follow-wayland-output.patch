@@ -65,18 +65,13 @@
 +#endif
 --- a/device/camera/piano-camerad.c
 +++ b/device/camera/piano-camerad.c
-@@ -37,9 +37,11 @@
- #include <linux/media.h>
- #include <linux/v4l2-subdev.h>
- #include <linux/videodev2.h>
-+#include <systemd/sd-login.h>
- 
+@@ -41,4 +41,6 @@
  #include "nv12-bgrx.h"
  #include "photo-timing.h"
++#include "piano-rotation.h"
 +#include "rotate-frame.h"
  
  /* v4l2loopback private event: capture side streaming started/stopped */
- #define V4L2_EVENT_PRI_CLIENT_USAGE (V4L2_EVENT_PRIVATE_START + 0x08E00000 + 1)
 @@ -73,6 +75,7 @@
  	unsigned int in_w, in_h;	/* sensor mode */
  	unsigned int out_w, out_h;	/* ISP output (MN downscaler) */
@@ -94,9 +89,10 @@
  		.sensor = "ov32d40", .phy = "msm_csiphy4",
  		.csid = "msm_csid1", .vfe = "msm_vfe1_pix",
  		.video = "msm_vfe1_video3",
-@@ -126,12 +129,14 @@
+@@ -126,12 +129,15 @@
  struct cam {
  	const struct cam_cfg *cfg;
++	bool capture_announced;	/* survives a failed resize and reopen */
  	int loop_fd;
 +	bool portrait;		/* actual loopback canvas, fixed while in use */
 +	uint64_t next_resize;
@@ -110,80 +106,64 @@
  	unsigned long frames;
  	/* sensor control ranges */
  	int exp_min, exp_max, ag_min, ag_max;
-@@ -169,6 +174,69 @@
- /* Local publication workaround; ISP capture and control statistics stay NV12. */
+@@ -170,4 +176,6 @@
  static bool output_bgrx = false;
  
-+/* Follow the active desktop even when another user remains logged in. */
-+static struct {
-+	int fd;
-+	uid_t uid;
-+	uint64_t next_check;
-+	bool received;
-+	uint8_t transform;
-+} rotation = { .fd = -1 };
-+
-+static void disconnect_rotation(void)
-+{
-+	if (rotation.fd >= 0)
-+		close(rotation.fd);
-+	rotation.fd = -1;
-+	rotation.received = false;
-+	rotation.transform = 0;
-+}
-+
-+static void check_session(uint64_t now)
-+{
-+	struct sockaddr_un address = { .sun_family = AF_UNIX };
-+	struct ucred peer;
-+	socklen_t size = sizeof(peer);
-+	uid_t uid;
-+	int fd;
-+
-+	rotation.next_check = now + 2000000000ULL;
-+	if (sd_seat_get_active("seat0", NULL, &uid) < 0) {
-+		disconnect_rotation();
-+		return;
-+	}
-+	if (rotation.received && rotation.uid == uid)
-+		return;
-+	disconnect_rotation();
-+	snprintf(address.sun_path, sizeof(address.sun_path),
-+		 "/run/user/%u/piano-rotation/transform", uid);
-+	fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-+	if (fd < 0)
-+		return;
-+	if (connect(fd, (struct sockaddr *)&address, sizeof(address)) < 0 ||
-+	    getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) < 0 || peer.uid != uid) {
-+		close(fd);
-+		return;
-+	}
-+	rotation.fd = fd;
-+	rotation.uid = uid;
-+}
-+
-+static void read_rotation(void)
-+{
-+	uint8_t turns[32];
-+	ssize_t count = read(rotation.fd, turns, sizeof(turns));
-+
-+	if (count < 0 && (errno == EINTR || errno == EAGAIN))
-+		return;
-+	if (count <= 0 || turns[count - 1] > 3) {
-+		disconnect_rotation();
-+		return;
-+	}
-+	rotation.received = true;
-+	rotation.transform = turns[count - 1];
-+}
++static struct piano_rotation rotation = { .fd = -1 };
 +
  static void logmsg(const struct cam *c, const char *fmt, ...)
  {
- 	va_list ap;
-@@ -545,38 +613,55 @@
+@@ -485,21 +493,28 @@
+ }
+
+-/* make udev (and so PipeWire) look at the device again */
+-static void loopback_uevent(int fd)
+-{
+-	struct stat st;
+-	char path[64];
+-	int ufd;
+-
+-	if (fstat(fd, &st) < 0)
+-		return;
+-	snprintf(path, sizeof(path), "/sys/dev/char/%u:%u/uevent",
+-		 major(st.st_rdev), minor(st.st_rdev));
+-	ufd = open(path, O_WRONLY | O_CLOEXEC);
+-	if (ufd < 0)
+-		return;
+-	if (write(ufd, "change", 6) != 6)
+-		logmsg(NULL, "camera change uevent failed: %s", strerror(errno));
+-	close(ufd);
++/* Only the first capture announcement needs udev to grant access. */
++static void notify_loopback(struct cam *c)
++{
++	struct stat st;
++	char path[64];
++
++	if (fstat(c->loop_fd, &st) < 0)
++		return;
++	snprintf(path, sizeof(path), "/sys/dev/char/%u:%u/uevent",
++		 major(st.st_rdev), minor(st.st_rdev));
++	/* O_TRUNC and close wake WirePlumber's file monitor without asking
++	 * udev to reprobe the device on every resize. */
++	int fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC);
++	if (fd < 0) {
++		logmsg(c, "open camera notification: %s", strerror(errno));
++		return;
++	}
++	if (!c->capture_announced) {
++		if (write(fd, "change", 6) == 6)
++			c->capture_announced = true;
++		else
++			logmsg(c, "camera change uevent failed: %s", strerror(errno));
++	}
++	close(fd);
+ }
+
+@@ -545,38 +560,62 @@
  static int loopback_init(struct cam *c)
  {
  	const struct cam_cfg *cfg = c->cfg;
++	bool reopening = c->loop_fd >= 0;
 +	bool portrait = rotation.transform & 1;
 +	unsigned int width = portrait ? cfg->out_h : cfg->out_w;
 +	unsigned int height = portrait ? cfg->out_w : cfg->out_h;
@@ -203,20 +183,28 @@
 +	f.fmt.pix.sizeimage = size;
 +	/* full range BT.601 YCbCr, sRGB transfer */
 +	f.fmt.pix.colorspace = output_bgrx ? V4L2_COLORSPACE_SRGB : V4L2_COLORSPACE_JPEG;
-+	if (c->loop_fd >= 0) {
++	if (reopening) {
 +		/* A reader may still own buffers after STREAMOFF. Only reopen the
 +		 * write() handle once the new format is available. */
 +		struct v4l2_format probe = f;
 +		if (xioctl(c->loop_fd, VIDIOC_TRY_FMT, &probe) < 0 ||
 +		    probe.fmt.pix.width != width || probe.fmt.pix.height != height)
 +			return 0;
-+		close(c->loop_fd);
 +	}
- 	c->loop_fd = open_loopback(cfg->label);
- 	if (c->loop_fd < 0) {
+-	c->loop_fd = open_loopback(cfg->label);
+-	if (c->loop_fd < 0) {
++	/* Keep the loopback open so the last reader cannot free its buffers
++	 * while the writer is changing the format. */
++	int fd = open_loopback(cfg->label);
++	if (fd < 0) {
++		if (reopening)
++			return 0;
  		logmsg(c, "no v4l2loopback device \"%s\"", cfg->label);
  		return -1;
  	}
++	if (reopening)
++		close(c->loop_fd);
++	c->loop_fd = fd;
  
 -	f.fmt.pix.width = cfg->out_w;
 -	f.fmt.pix.height = cfg->out_h;
@@ -247,8 +235,19 @@
  		return -1;
  	}
  
-@@ -596,6 +681,20 @@
- 	loopback_uevent(c->loop_fd);
+@@ -592,10 +631,27 @@
+-	/* one black frame: the device turns into a capture device */
+-	if (loopback_black(c) < 0)
+-		logmsg(c, "loopback write: %s", strerror(errno));
++	/* Announce the format only after the first write enables capture. */
++	if (loopback_black(c) < 0) {
++		logmsg(c, "publish initial loopback frame: %s", strerror(errno));
++		return -1;
++	}
+
+-	loopback_uevent(c->loop_fd);
++	if (!c->capture_announced || c->portrait == portrait)
++		notify_loopback(c);
  
  	return 0;
 +}
@@ -268,7 +267,7 @@
  }
  
  /* ------------------------------------------------------------------ */
-@@ -614,6 +713,24 @@
+@@ -614,6 +670,24 @@
  		 (int)lround(c->rgain * WB_UNITY));
  	ctrl_set(c->vfe_fd, V4L2_CID_BLUE_BALANCE,
  		 (int)lround(c->bgain * WB_UNITY));
@@ -293,7 +292,7 @@
  }
  
  static int prepare_strobe(struct cam *c, uint64_t *lead, uint64_t *pulse);
-@@ -645,10 +760,11 @@
+@@ -645,10 +719,11 @@
  		close(c->vcm_fd);
  	if (c->vfe_fd >= 0)
  		close(c->vfe_fd);
@@ -307,7 +306,7 @@
  	c->nbufs = c->bpl = c->sizeimage = 0;
  	c->uv_offset = c->frame_span = 0;
  	c->vid_fd = c->sensor_fd = c->vfe_fd = c->vcm_fd = -1;
-@@ -800,11 +916,12 @@
+@@ -800,11 +875,12 @@
  		       c->sizeimage, c->frame_span);
  		goto out;
  	}
@@ -325,7 +324,7 @@
  
  	if (xioctl(c->vid_fd, VIDIOC_REQBUFS, &rb) < 0 || rb.count < 2 ||
  	    rb.count > NUM_BUFS) {
-@@ -1366,17 +1483,14 @@
+@@ -1366,17 +1442,14 @@
  		af_update(c, y, c->bpl);
  		photo_frame(c, y, uv, &b);
  
@@ -350,7 +349,7 @@
  		}
  		if (loopback_write_frame(c, out) < 0)
  			logmsg(c, "loopback write: %s", strerror(errno));
-@@ -1641,14 +1755,11 @@
+@@ -1641,14 +1714,11 @@
  
  	for (unsigned int i = 0; i < NUM_CAMS; i++) {
  		cams[i].cfg = &cam_cfgs[i];
@@ -367,7 +366,7 @@
  	}
  	if (!ncams) {
  		logmsg(NULL, "no camera outputs");
-@@ -1663,14 +1774,27 @@
+@@ -1663,14 +1733,27 @@
  	notify_ready();
  
  	while (!quit) {
@@ -380,7 +379,7 @@
 +		int timeout = 1000;
 +
 +		if (now >= rotation.next_check)
-+			check_session(now);
++			piano_rotation_check_session(&rotation, now);
  
  		for (unsigned int i = 0; i < NUM_CAMS; i++) {
  			struct cam *c = &cams[i];
@@ -396,7 +395,7 @@
  			if (c->loop_fd < 0)
  				continue;
  			pfd[n] = (struct pollfd){ .fd = c->loop_fd,
-@@ -1690,13 +1814,17 @@
+@@ -1690,13 +1773,17 @@
  		pfd[n + 2] = (struct pollfd){ .fd = control_fd, .events = POLLIN };
  		for (unsigned int i = 0; i < CONTROL_CLIENTS; i++)
  			pfd[n + 3 + i] = (struct pollfd){ .fd = control_clients[i], .events = POLLIN };
@@ -411,7 +410,7 @@
  		}
  
 +		if (pfd[display].revents)
-+			read_rotation();
++			piano_rotation_read(&rotation);
  		for (unsigned int i = 0; i < CONTROL_CLIENTS; i++)
  			if (pfd[n + 3 + i].revents) control_receive(i);
  		if (pfd[n + 2].revents & POLLIN) control_accept();

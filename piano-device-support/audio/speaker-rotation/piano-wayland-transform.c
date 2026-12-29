@@ -1,6 +1,8 @@
+// SPDX-FileCopyrightText: 2026 GhfunNiHe
+// SPDX-License-Identifier: LicenseRef-MITNC-1.1
+// Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to MITNC-1.1.txt
 #define _GNU_SOURCE
-// SPDX-License-Identifier: MIT
-/* Adapted from marble-device-support camera/marble-camera-rotation.c (13a502a). */
+/* Adapted from marble-device-support camera/marble-camera-rotation.c (13a502a, MIT). */
 #include <errno.h>
 #include <poll.h>
 #include <stdbool.h>
@@ -15,7 +17,7 @@
 
 #include <systemd/sd-daemon.h>
 
-#define ROTATION_SOCKET "piano-rotation/transform"
+#include "piano-rotation.h"
 
 #define UNUSED __attribute__((unused))
 
@@ -57,7 +59,7 @@ static int open_socket(void)
 
 	/* The user unit owns the socket directory and removes it on stop. */
 	if (!runtime || snprintf(address.sun_path, sizeof(address.sun_path),
-				 "%s/" ROTATION_SOCKET, runtime) >= (int)sizeof(address.sun_path)) {
+				 "%s/" PIANO_ROTATION_SOCKET, runtime) >= (int)sizeof(address.sun_path)) {
 		errno = ENAMETOOLONG;
 		return -1;
 	}

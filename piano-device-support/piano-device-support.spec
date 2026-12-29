@@ -3,14 +3,14 @@
 
 Name:           piano-device-support
 Version:        1.6.7
-Release:        14%{?dist}
+Release:        15%{?dist}
 Summary:        Piano platform, touchscreen and user-space device support
 License:        MIT AND BSD-3-Clause AND BSD-3-Clause-Clear AND BSD-2-Clause-Patent AND GPL-2.0-only AND Apache-2.0 AND LicenseRef-MITNC-1.1 AND LicenseRef-Proprietary-Firmware
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
 ExclusiveArch:  aarch64
 Source0:        piano-source-%{upstream_tag}.tar.gz
 # The speakers and cameras follow the compositor's effective display orientation.
-Source1:        piano-speaker-rotation.py
+Source1:        piano-speaker-rotation.c
 # Public panel calibrations extracted from the stock OTA THP configuration, and
 # the Fedora panel selector; see docs/upstream-sync.md.
 Source2:        piano-csot-thp-calibration.json
@@ -19,11 +19,14 @@ Source4:        piano-thp-calibration
 Source5:        10-piano-thp-calibration.conf
 Source6:        piano-wayland-transform.c
 Source7:        piano-wayland-transform.service
-# Fedora pairing changes only. See Patch0001 for attribution and scope.
+# Wayland service and unit, orientation client, speaker routing and Fedora pen pairing changes and tests.
 Source8:        MITNC-1.1.txt
 Source9:        test-pen-pairing.py
 # Stock TEE application from the matching signed upstream device package.
 Source10:       devauth.mbn
+# The camera daemon builds the same client into its executable.
+Source11:       piano-rotation.c
+Source12:       piano-rotation.h
 # Fedora carries local fixes as patches; the tree itself stays unmodified.
 Patch0001:      0001-pen-docked-bond-recovery.patch
 Patch0002:      0002-pipewire-enable-the-speaker-upmix.patch
@@ -39,11 +42,12 @@ BuildRequires:  make
 BuildRequires:  python3
 BuildRequires:  systemd-devel
 BuildRequires:  systemd-rpm-macros
+BuildRequires:  pkgconfig(libpipewire-0.3)
 BuildRequires:  pkgconfig(wayland-client)
 Requires:       python3 python3-gobject python3-pyudev systemd-libs
 Requires:       busybox
 Requires:       v4l-utils
-Requires:       pipewire-utils
+Requires:       pipewire
 Requires:       tuned-ppd
 Requires:       kmod pam polkit systemd systemd-udev util-linux coreutils iproute
 Requires:       alsa-ucm dracut dtc gawk openssl
@@ -76,6 +80,9 @@ make -C device/piano-thp build/piano-thp-live CXXFLAGS="%{optflags} -std=c++20"
 %{__cc} %{optflags} -std=c11 -Wall -Wextra -Werror \
     -o piano-wayland-transform %{SOURCE6} \
     $(pkg-config --cflags --libs wayland-client libsystemd)
+%{__cc} %{optflags} %{build_ldflags} -std=gnu11 -Wall -Wextra -Werror \
+    -o piano-speaker-rotation %{SOURCE1} %{SOURCE11} \
+    $(pkg-config --cflags --libs libpipewire-0.3 libsystemd)
 
 %install
 # Upstream's Debian payload is this packaging tree plus the shared charging
@@ -154,21 +161,16 @@ install -Dm644 \
 install -Dm644 \
     packaging/piano-ubuntu-desktop/usr/share/pipewire/pipewire-pulse.conf.d/50-piano-speaker-upmix.conf \
     %{buildroot}%{_datadir}/pipewire/pipewire-pulse.conf.d/50-piano-speaker-upmix.conf
-install -Dm644 \
-    packaging/piano-ubuntu-desktop/usr/share/pipewire/pipewire.conf.d/55-piano-speaker-rotation.conf \
-    %{buildroot}%{_datadir}/pipewire/pipewire.conf.d/55-piano-speaker-rotation.conf
 install -Dm644 packaging/piano-ubuntu-desktop/usr/lib/systemd/user/piano-speaker-rotation.service \
     %{buildroot}%{_userunitdir}/piano-speaker-rotation.service
-install -Dm755 %{SOURCE1} \
-    %{buildroot}%{_libexecdir}/piano/speaker-rotation.py
+install -Dm755 piano-speaker-rotation %{buildroot}%{_libexecdir}/piano/speaker-rotation
 install -Dm755 piano-wayland-transform \
     %{buildroot}%{_libexecdir}/piano/wayland-transform
 install -Dm644 %{SOURCE7} %{buildroot}%{_userunitdir}/piano-wayland-transform.service
+# Keep the MIT notice for the original Marble listener (13a502a).
 install -Dm644 device/camera/LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE.wayland-transform
 install -Dm644 %{SOURCE8} %{buildroot}%{_licensedir}/%{name}/MITNC-1.1.txt
 install -Dm644 LICENSES/BSD-2-Clause-Patent.txt %{buildroot}%{_licensedir}/%{name}/BSD-2-Clause-Patent.txt
-install -Dm644 packaging/piano-ubuntu-desktop/usr/share/piano/speaker-rotation/config.json \
-    %{buildroot}%{_datadir}/piano/speaker-rotation/config.json
 install -Dm644 \
     packaging/piano-ubuntu-desktop/usr/lib/systemd/system/tuned-ppd.service.d/50-piano-profiles.conf \
     %{buildroot}%{_unitdir}/tuned-ppd.service.d/50-piano-profiles.conf
@@ -225,8 +227,6 @@ python3 -B %{SOURCE9}
 %{_datadir}/alsa/ucm2/conf.d/sm8750
 %{_datadir}/pipewire/client.conf.d/50-piano-speaker-upmix.conf
 %{_datadir}/pipewire/pipewire-pulse.conf.d/50-piano-speaker-upmix.conf
-%{_datadir}/pipewire/pipewire.conf.d/55-piano-speaker-rotation.conf
-%{_datadir}/piano/speaker-rotation
 %{_bindir}/piano-check
 %{_libexecdir}/piano
 %{_libexecdir}/piano-keyboard-auth
@@ -299,6 +299,11 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 
 %changelog
+* Tue Dec 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-15
+- Rotate all four channels directly on the PipeWire speaker sink
+- Start the rotation services after the graphical session and share the client with cameras
+- License the Wayland service, its unit, the client and speaker routing under MITNC-1.1
+
 * Mon Dec 28 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 1.6.7-14
 - Limit the Fedora pen pairing changes and tests to MITNC-1.1
 

@@ -3,12 +3,16 @@
 
 Name:           piano-camerad
 Version:        0.1+20261113.2
-Release:        9%{?dist}
+Release:        10%{?dist}
 Summary:        Piano camera capture daemon and WirePlumber integration
-License:        MIT
+# The camera code and patches use MIT. The linked orientation client uses MITNC-1.1.
+License:        MIT AND LicenseRef-MITNC-1.1
 URL:            https://github.com/yzddmr6/xiaomipad-8pro-mainline
 ExclusiveArch:  aarch64
 Source0:        piano-source-%{upstream_tag}.tar.gz
+Source1:        piano-rotation.c
+Source2:        piano-rotation.h
+Source3:        MITNC-1.1.txt
 Patch0001:      0001-camera-disable-stale-rdi-links.patch
 Patch0002:      0002-camera-follow-wayland-output.patch
 Patch0003:      0003-camera-refresh-pipewire-formats.patch
@@ -31,10 +35,11 @@ v4l2loopback module for the installed Piano kernel.
 
 %prep
 %autosetup -p1 -n piano-source
+cp -p %{SOURCE1} %{SOURCE2} device/camera/
 
 %build
 gcc %{optflags} -fvect-cost-model=cheap -Wall -Wextra \
-    device/camera/piano-camerad.c device/camera/photo-timing.c \
+    device/camera/piano-camerad.c device/camera/photo-timing.c device/camera/piano-rotation.c \
     $(pkg-config --cflags --libs libsystemd libyuv) -lm -o piano-camerad
 gcc %{optflags} -Wall -Wextra -Werror \
     device/camera/piano-camera-ctl.c -o piano-camera-ctl
@@ -52,15 +57,19 @@ install -Dm644 device/camera/io.github.yzddmr6.PianoCamera.desktop \
     %{buildroot}%{_datadir}/applications/io.github.yzddmr6.PianoCamera.desktop
 install -Dm644 device/camera/50-piano-camera.conf \
     %{buildroot}%{_datadir}/wireplumber/wireplumber.conf.d/50-piano-camera.conf
+install -Dm644 device/camera/piano-camera.lua \
+    %{buildroot}%{_datadir}/wireplumber/scripts/piano-camera.lua
 install -Dm644 device/camera/v4l2loopback.conf \
     %{buildroot}%{_prefix}/lib/modprobe.d/piano-camera-loopback.conf
 install -Dm644 device/camera/LICENSE \
     %{buildroot}%{_datadir}/doc/piano-camerad/copyright
+install -Dm644 %{SOURCE3} %{buildroot}%{_licensedir}/%{name}/MITNC-1.1.txt
 install -Dm644 device/camera/source.json \
     %{buildroot}%{_datadir}/doc/piano-camerad/source.json
 
 %files
 %license %{_datadir}/doc/piano-camerad/copyright
+%license %{_licensedir}/%{name}/MITNC-1.1.txt
 %doc %{_datadir}/doc/piano-camerad/source.json
 %{_prefix}/lib/piano/piano-camerad
 %{_prefix}/lib/piano/piano-camera-light-off
@@ -70,6 +79,7 @@ install -Dm644 device/camera/source.json \
 %{_unitdir}/piano-camerad.service
 %{_datadir}/applications/io.github.yzddmr6.PianoCamera.desktop
 %{_datadir}/wireplumber/wireplumber.conf.d/50-piano-camera.conf
+%{_datadir}/wireplumber/scripts/piano-camera.lua
 %{_prefix}/lib/modprobe.d/piano-camera-loopback.conf
 
 %post
@@ -82,6 +92,10 @@ install -Dm644 device/camera/source.json \
 %systemd_postun_with_restart piano-camerad.service
 
 %changelog
+* Tue Dec 29 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.1+20261113.2-10
+- Use the shared MITNC-1.1 orientation client for the MIT camera rotation code
+- Keep loopbacks open during rotation and refresh idle nodes without udev reprobes
+
 * Fri Dec 25 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 0.1+20261113.2-9
 - Correct front camera upside-down output in portrait orientation
 

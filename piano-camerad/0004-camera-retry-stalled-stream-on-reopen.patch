@@ -1,6 +1,6 @@
 --- a/device/camera/piano-camerad.c
 +++ b/device/camera/piano-camerad.c
-@@ -131,6 +131,8 @@
+@@ -132,6 +132,8 @@
  	int loop_fd;
  	bool portrait;		/* actual loopback canvas, fixed while in use */
  	uint64_t next_resize;
@@ -9,7 +9,7 @@
  	bool streaming;
  	int vid_fd, sensor_fd, vfe_fd, vcm_fd;
  	struct buf bufs[NUM_BUFS];
-@@ -1510,14 +1512,27 @@
+@@ -1469,14 +1471,27 @@
  
  		if (ev.type != V4L2_EVENT_PRI_CLIENT_USAGE)
  			continue;
@@ -44,7 +44,7 @@
  }
  
  /*
-@@ -1787,7 +1802,11 @@
+@@ -1746,7 +1761,11 @@
  		for (unsigned int i = 0; i < NUM_CAMS; i++) {
  			struct cam *c = &cams[i];
  
