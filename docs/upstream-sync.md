@@ -67,8 +67,8 @@
    THP 不再有本地内核补丁。`piano-device-support` 运行的是上游
    `piano-thp-live`，只使用驱动自带的 misc 独占流和笔 ioctl。
    `/proc/nvt_thp_*` 属于已移除的 piano-fedora 运行期，不要为它再加 proc 兼容层。
-6. Fedora 的内核版本号采用 `7.4.0-rc2-<RPM release>-sm8750-g<commit>`。
-   第 14 版起，同一源码提交的不同 RPM 可分别安装内核和模块，便于保留上一版用于回退。
+6. Fedora 内核沿用 `7.4.0-rc2-sm8750-g<commit>` 格式，RPM 的 `Release` 只用于软件包版本。
+   同一内核提交的不同构建共用模块目录，安装时请使用同一次构建的内核和开发包。
    测试分支的内核构建产物从 Actions 下载，只有默认分支自动发布 Release。
 
 ## 用户态组件更新步骤

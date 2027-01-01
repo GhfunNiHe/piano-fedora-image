@@ -6,14 +6,14 @@
 %global KERNEL_RPM_VER 7.4.0~rc2
 %global KERNEL_COMMIT e87020348141086978e542fcd9661fbf4359e82a
 %global KERNEL_SHORT e8702034
-%define KERNEL_LOCALVERSION -%{release}-sm8750-g%{KERNEL_SHORT}
-%define KERNEL_RELEASE %{KERNEL_VER}%{KERNEL_LOCALVERSION}
+%global KERNEL_RELEASE %{KERNEL_VER}-sm8750-g%{KERNEL_SHORT}
+%global KERNEL_LOCALVERSION -sm8750-g%{KERNEL_SHORT}
 %global ROSEMARY_COMMIT 53304e6772e63f28b171d5f0d2b52afa9ef762c3
 %global PIANO_KCFLAGS -O3 -march=armv8.7-a -mtune=oryon-1 -mno-outline-atomics
 
 Name:           kernel-sm8750
 Version:        %{KERNEL_RPM_VER}
-Release:        14.piano%{?dist}
+Release:        13.piano%{?dist}
 Summary:        Mainline Linux kernel for Xiaomi Pad 8 Pro (SM8750)
 License:        ((GPL-2.0-only WITH Linux-syscall-note) OR CDDL-1.0) AND ((GPL-2.0-only WITH Linux-syscall-note) OR Linux-OpenIB) AND 0BSD AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSD-3-Clause-Clear AND CC0-1.0 AND GFDL-1.1-no-invariants-or-later AND GPL-1.0-or-later AND (GPL-1.0-or-later WITH Linux-syscall-note) AND GPL-2.0-only AND (GPL-2.0-only OR CDDL-1.0) AND (GPL-2.0-only OR GFDL-1.2-no-invariants-only) AND (GPL-2.0-only OR GFDL-1.2-no-invariants-or-later) AND (GPL-2.0-only WITH Linux-syscall-note) AND GPL-2.0-or-later AND (GPL-2.0-or-later OR CC-BY-4.0) AND (GPL-2.0-or-later WITH GCC-exception-2.0) AND (GPL-2.0-or-later WITH Linux-syscall-note) AND ISC AND LGPL-2.0-or-later AND (LGPL-2.0-or-later WITH Linux-syscall-note) AND LGPL-2.1-only AND (LGPL-2.1-only WITH Linux-syscall-note) AND LGPL-2.1-or-later AND (LGPL-2.1-or-later WITH Linux-syscall-note) AND (Linux-OpenIB OR GPL-2.0-only) AND (Linux-OpenIB OR GPL-2.0-only OR BSD-2-Clause) AND Linux-man-pages-copyleft AND MIT AND (MPL-1.1 OR GPL-2.0-only) AND (X11 OR GPL-2.0-only) AND (X11 OR GPL-2.0-or-later) AND Zlib AND (copyleft-next-0.3.1 OR GPL-2.0-or-later)
 URL:            %{kernel_url}
@@ -226,6 +226,10 @@ if [ "$1" -eq 0 ] && [ -d /run/systemd/system ] &&
 fi
 
 %changelog
+* Fri Jan 01 2027 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 7.4.0~rc2-13.piano
+- Restore the original RPM release and -sm8750-g<commit> kernel suffix
+- Keep the Bluetooth fix, BTF and Rust Binder with ThinLTO disabled
+
 * Sun Dec 27 2026 GhfunNiHe <131235947+GhfunNiHe@users.noreply.github.com> - 7.4.0~rc2-14.piano
 - Backport Linux 2e9a9a7bfe4f to release cancelled Bluetooth connections
   so that a docked pen can reconnect after a failed pairing attempt
